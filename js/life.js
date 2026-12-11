@@ -36,6 +36,21 @@ const Life = (() => {
         care: { name: '看護・介護の仕事', rate: 85 },
     };
 
+    // 生まれた家の暮らし向き
+    const HOMES = {
+        rich: { name: 'ゆとりのある家', stats: { int: 6, charm: 3 } },
+        normal: { name: 'ふつうの家', stats: { heart: 3 } },
+        modest: { name: 'つつましい家', stats: { hp: 5, heart: 4 } },
+    };
+    // 生まれ持った性格。study: 勉強・学びの伸び、work: 仕事の腕の伸び、heartBase: 心が落ち着く値、social: 大切にする人へのきずなの伸び、meet: 知り合いのできやすさ
+    const TRAITS = {
+        hard: { name: 'がんばり屋', study: 1.15, work: 1.15, heartBase: 52 },
+        calm: { name: 'のんびり屋', heartBase: 62 },
+        friendly: { name: '人なつこい', social: 8.5, meet: 0.24, stats: { charm: 5 } },
+        curious: { name: '好奇心旺盛', study: 1.1, stats: { int: 5 } },
+    };
+    const traitOf = (L) => TRAITS[L.origin && L.origin.trait] || {};
+
     // ---- 人生をつくる ----
     let nextId = 1;
     function newLife(name) {
@@ -57,13 +72,24 @@ const Life = (() => {
             ended: false,
             cause: '',
             peak: {},
+            seen: {},
         };
         addPerson(L, { name: 'お母さん', rel: 'parent', bond: 75, age: momAge + 6 });
         addPerson(L, { name: 'お父さん', rel: 'parent', bond: 65, age: dadAge + 6 });
+        // 生まれ: 家の暮らし向き・性格・きょうだい
+        const home = pick(Object.keys(HOMES)), trait = pick(Object.keys(TRAITS));
+        L.origin = { home, trait };
+        for (const [k, v] of Object.entries({ ...HOMES[home].stats })) L.stats[k] = clamp(L.stats[k] + v);
+        for (const [k, v] of Object.entries({ ...(TRAITS[trait].stats || {}) })) L.stats[k] = clamp(L.stats[k] + v);
+        const r = Math.random();
+        let sib = null;
+        if (r < 0.3) sib = addPerson(L, { name: pick(['お兄ちゃん', 'お姉ちゃん']), rel: 'sibling', bond: 55, age: 6 + randInt(2, 5) });
+        else if (r < 0.65) sib = addPerson(L, { name: pick(CHILD_NAMES), rel: 'sibling', bond: 60, age: 6 - randInt(2, 4) });
         const f = addPerson(L, { name: pickFriendName(L), rel: 'friend', bond: 35, age: 6 });
-        mile(L, 0, `${L.name}が生まれた`);
+        mile(L, 0, `${L.name}が${HOMES[home].name}に生まれた`);
         mile(L, 6, '小学校に入学した');
-        L.yearLog = [`小学校に入学した。となりの席の${f.name}と仲よくなった。`];
+        const sibText = !sib ? 'ひとりっ子として' : sib.age > 6 ? `${sib.name}の下の子として` : `下に${sib.name}がいる上の子として`;
+        L.yearLog = [`${HOMES[home].name}に、${sibText}育った。まわりからは「${TRAITS[trait].name}」と言われる。`, `小学校に入学した。となりの席の${f.name}と仲よくなった。`];
         return L;
     }
 
@@ -83,7 +109,8 @@ const Life = (() => {
     const partner = (L) => living(L).find(p => p.rel === 'partner' || p.rel === 'spouse');
     const children = (L) => living(L).filter(p => p.rel === 'child');
     const parents = (L) => living(L).filter(p => p.rel === 'parent');
-    const relLabel = (p) => ({ parent: '家族', friend: p.bond >= 80 ? '親友' : p.bond >= 45 ? '友だち' : '知り合い', partner: '恋人', spouse: '夫婦', child: '子ども', grandchild: '孫' }[p.rel] || '');
+    const siblings = (L) => living(L).filter(p => p.rel === 'sibling');
+    const relLabel = (p) => ({ parent: '家族', sibling: 'きょうだい', friend: p.bond >= 80 ? '親友' : p.bond >= 45 ? '友だち' : '知り合い', partner: '恋人', spouse: '夫婦', child: '子ども', grandchild: '孫' }[p.rel] || '');
 
     function mile(L, age, text) { L.milestones.push({ age, text }); }
     function log(L, text) { L.yearLog.push(text); }
@@ -135,10 +162,10 @@ const Life = (() => {
     // ---- 1 年を過ごす ----
     function applyYear(L) {
         const before = { ...L.stats, money: L.money };
-        const a = L.alloc, child = L.age < 13;
+        const a = L.alloc, child = L.age < 13, T = traitOf(L);
         const n = (k) => a[k] || 0;
 
-        add(L, 'int', n('study') * (child ? 3 : 2.6));
+        add(L, 'int', n('study') * (child ? 3 : 2.6) * (T.study || 1));
         add(L, 'heart', -n('study') * (child ? 0.3 : 0.6));
         add(L, 'heart', n('play') * (child ? 3 : 2.4));
         add(L, 'hp', n('play') * (child ? 1 : 0.3));
@@ -149,7 +176,7 @@ const Life = (() => {
         add(L, 'money', n('parttime') * (L.flags.student ? 25 : 45));
         add(L, 'skill', n('parttime') * 1);
         add(L, 'hp', -n('parttime') * 0.6);
-        add(L, 'int', n('learn') * 2);
+        add(L, 'int', n('learn') * 2 * (T.study || 1));
         add(L, 'skill', n('learn') * 1);
         add(L, 'heart', n('hobby') * 3);
         add(L, 'charm', n('hobby') * 0.5);
@@ -159,24 +186,24 @@ const Life = (() => {
         if (L.job) {
             const job = JOBS[L.job.id], w = n('work');
             const growth = L.job.id === 'craft' ? 3.4 : 2.4;
-            add(L, 'skill', w * growth);
+            add(L, 'skill', w * growth * (T.work || 1));
             if (L.job.id === 'research') add(L, 'int', w * 1);
             add(L, 'hp', -w * 1.2);
             add(L, 'heart', -w * (L.job.id === 'artist' || L.job.id === 'care' ? -0.3 : 0.6));
-            let pay = w * job.rate * (0.5 + L.stats.skill / 150) * 0.9 * (1 + Math.min(0.6, L.job.bonus || 0));
+            let pay = w * job.rate * (0.55 + L.stats.skill / 130) * (1 + Math.min(0.6, L.job.bonus || 0));
             if (L.job.id === 'artist') pay *= rand(0.4, 1.8) * (1 + L.stats.skill / 60);
             add(L, 'money', pay);
         }
 
         // 人づきあい: 大切にする人に多く、ほかの友だちに少し
-        const fr = living(L).filter(p => p.rel !== 'parent' && p.rel !== 'child' && p.rel !== 'grandchild');
+        const fr = living(L).filter(p => !['parent', 'sibling', 'child', 'grandchild'].includes(p.rel));
         const focus = living(L).find(p => p.id === L.focus);
         fr.forEach(p => bond(p, n('social') * (p === focus ? 0 : 2) - (p.rel === 'friend' ? 3 : 2)));
-        if (focus) bond(focus, n('social') * 7);
-        living(L).filter(p => ['parent', 'child', 'grandchild', 'spouse', 'partner'].includes(p.rel))
-            .forEach(p => bond(p, n('family') * 4 + (L.age < 18 && p.rel === 'parent' ? 1 : -1)));
+        if (focus) bond(focus, n('social') * (T.social || 7));
+        living(L).filter(p => ['parent', 'sibling', 'child', 'grandchild', 'spouse', 'partner'].includes(p.rel))
+            .forEach(p => bond(p, n('family') * 4 + (L.age < 18 && (p.rel === 'parent' || p.rel === 'sibling') ? 1 : -1)));
         for (let i = 0; i < n('social'); i++) {
-            if (friends(L).length < 7 && chance(0.16)) meet(L);
+            if (friends(L).length < 7 && chance(T.meet || 0.16)) meet(L);
         }
 
         // 年齢による変化
@@ -184,7 +211,7 @@ const Life = (() => {
         else if (L.age >= 75) add(L, 'hp', -2.6);
         else if (L.age >= 60) add(L, 'hp', -1.6);
         else if (L.age >= 40) add(L, 'hp', -0.8);
-        add(L, 'heart', (55 - L.stats.heart) * 0.06);
+        add(L, 'heart', ((T.heartBase || 55) - L.stats.heart) * 0.06);
         const busy = n('study') + n('work') + n('parttime');
         if (busy >= 4 && n('rest') === 0 && L.age >= 13) {
             add(L, 'hp', -3); add(L, 'heart', -3);
@@ -193,8 +220,9 @@ const Life = (() => {
 
         // お金: 暮らしにかかる分と、退職後の年金
         if (L.age >= 18 && !L.flags.student) {
-            const cost = (L.flags.retired ? 150 : 180) + children(L).filter(c => c.age < 22).length * 70 + (L.pet ? 10 : 0);
-            add(L, 'money', -cost);
+            const cost = (L.flags.retired ? 140 : 160) + children(L).filter(c => c.age < 22).length * 50 + (L.pet ? 10 : 0) - (L.flags.house ? 30 : 0);
+            // お金に困っている年は、暮らしを切りつめる
+            add(L, 'money', -cost * (L.money < 0 ? 0.75 : 1));
             if (L.flags.retired) add(L, 'money', 140 + Math.min(80, L.stats.skill));
         } else {
             add(L, 'money', L.age < 13 ? 1 : 3);
@@ -402,7 +430,7 @@ const Life = (() => {
             run: L => { const c = children(L).find(c => c.age === 22); add(L, 'heart', 3); mile(L, L.age, `${c.name}が独り立ちした`); return `${c.name}が家を出て、自分の道を歩きはじめた。`; },
         },
         {
-            id: 'grandchild', repeat: true, weight: 2, when: L => children(L).some(c => c.age >= 27 && c.age <= 40) && living(L).filter(p => p.rel === 'grandchild').length < 4,
+            id: 'grandchild', repeat: true, cool: 2, weight: 2, when: L => children(L).some(c => c.age >= 27 && c.age <= 40) && living(L).filter(p => p.rel === 'grandchild').length < 4,
             run: L => {
                 const c = pick(children(L).filter(c => c.age >= 27 && c.age <= 40));
                 const g = addPerson(L, { name: pick(CHILD_NAMES.filter(n => !L.people.some(p => p.name === n))) || 'チビ', rel: 'grandchild', bond: 60, age: 0 });
@@ -412,23 +440,161 @@ const Life = (() => {
         },
 
         {
-            id: 'encounter', repeat: true, weight: 1.5, when: L => L.age >= 17 && L.age <= 42 && !partner(L) && !friends(L).some(p => p.romance && p.bond >= 40),
+            id: 'encounter', repeat: true, cool: 2, weight: 1.5, when: L => L.age >= 17 && L.age <= 42 && !partner(L) && !friends(L).some(p => p.romance && p.bond >= 40),
             run: L => {
                 const where = pick(['友だちの集まり', '雨宿りした本屋', '旅先', '習いごと']);
                 const p = addPerson(L, { name: pickFriendName(L), rel: 'friend', bond: 42, age: L.age + randInt(-3, 3), romance: true });
                 return `${where}で${p.name}と出会った。話していると時間を忘れた。`;
             },
         },
+        // ---- 生まれによる出来事 ----
+        {
+            id: 'home_gift', fixed: true, when: L => L.age === 18 && L.origin && L.origin.home === 'rich',
+            run: L => { add(L, 'money', 200); return '家族が「これからの暮らしに」と、まとまったお金を持たせてくれた。'; },
+        },
+        {
+            id: 'home_help', fixed: true, when: L => L.age === 16 && L.origin && L.origin.home === 'modest',
+            run: L => { add(L, 'skill', 4); add(L, 'heart', 2); bond(parents(L)[0] || { bond: 0 }, 5); return '家計を少しでも助けたくて、家の手伝いや近所の仕事を引き受けた。手に職がつきはじめた。'; },
+        },
+        {
+            id: 'sib_wedding', when: L => siblings(L).some(p => p.age >= 26 && p.age <= 36),
+            run: L => { const p = siblings(L).find(p => p.age >= 26 && p.age <= 36); bond(p, 6); add(L, 'heart', 5); mile(L, L.age, `${p.name}が結婚した`); return `${p.name}の結婚式で、子どものころの話をして会場を笑わせた。`; },
+        },
+        {
+            id: 'sib_call', repeat: true, cool: 9, weight: 0.6, title: 'きょうだいからの相談', when: L => L.age >= 25 && siblings(L).length > 0,
+            text: L => { const p = pick(siblings(L)); L.flags.sibWith = p.id; return `${p.name}から、仕事のことで相談したいと電話があった。`; },
+            choices: [
+                { label: '会いに行って力になる', effect: L => { const p = L.people.find(q => q.id === L.flags.sibWith); bond(p, 12); add(L, 'money', -20); add(L, 'heart', 2); return `${p.name}と夜遅くまで話した。「やっぱり頼りになる」と言われた。`; } },
+                { label: '電話で話を聞く', effect: L => { const p = L.people.find(q => q.id === L.flags.sibWith); bond(p, 4); return `${p.name}の話をひととおり聞いた。少し気が楽になったようだった。`; } },
+            ],
+        },
+        // ---- 子どものころ ----
+        { id: 'bike', when: L => L.age >= 6 && L.age <= 9, run: L => { add(L, 'hp', 3); add(L, 'heart', 4); return '何度も転んだすえに、補助輪なしで自転車に乗れた。'; } },
+        { id: 'summer', when: L => L.age >= 7 && L.age <= 12, run: L => { add(L, 'heart', 5); add(L, 'hp', 2); return '夏休み、祖父母の家で虫とりと川遊びをして過ごした。'; } },
+        {
+            id: 'class_rep', title: '学級委員', when: L => L.age >= 9 && L.age <= 12,
+            text: L => 'クラスのみんなから、学級委員に推された。',
+            choices: [
+                { label: '引き受ける', effect: L => { add(L, 'charm', 4); add(L, 'int', 2); add(L, 'heart', -1); return 'まとめ役は大変だったけれど、人前で話すのに少し慣れた。'; } },
+                { label: '断る', effect: L => { add(L, 'heart', 1); return 'ほかの子が引き受けてくれた。'; } },
+            ],
+        },
+        // ---- 10 代 ----
+        { id: 'rival', when: L => L.flags.student && L.age >= 13 && L.age <= 18, run: L => { add(L, 'int', 4); add(L, 'hp', 2); return '負けたくない相手ができた。気がつくと前よりがんばっていた。'; } },
+        {
+            id: 'relay', title: '体育祭', when: L => L.age >= 13 && L.age <= 17,
+            text: L => 'クラス対抗リレーのアンカーを頼まれた。',
+            choices: [
+                { label: '引き受ける', effect: L => { if (L.stats.hp + rand(-20, 20) >= 60) { add(L, 'charm', 6); add(L, 'heart', 6); return '最後の直線で一人抜いた。クラスのみんなにもみくちゃにされた。'; } add(L, 'heart', -4); add(L, 'charm', 2); return '抜かれてしまった。それでも、みんなが肩をたたいてくれた。'; } },
+                { label: '足の速い子に任せる', effect: L => { add(L, 'heart', 1); return '応援席から声をからして応援した。'; } },
+            ],
+        },
+        { id: 'first_pay', when: L => L.flags.student && (L.alloc.parttime || 0) > 0, run: L => { add(L, 'heart', 4); add(L, 'skill', 2); return 'アルバイトで初めての給料をもらった。働いて得たお金は重みがちがう。'; } },
+        // ---- 大人になって ----
+        {
+            id: 'move_city', title: '住む場所', when: L => L.age >= 22 && L.age <= 35 && !L.flags.student,
+            text: L => '都会で暮らしてみたい気持ちが、ふくらんできた。',
+            choices: [
+                { label: '都会に引っ越す', effect: L => { add(L, 'money', -40); add(L, 'charm', 4); friends(L).filter(p => p.bond < 50).forEach(p => { p.gone = true; }); meet(L); mile(L, L.age, '都会に引っ越した'); return '人の多さに驚きながら、新しい暮らしをはじめた。'; } },
+                { label: '地元に残る', effect: L => { parents(L).forEach(p => bond(p, 8)); add(L, 'heart', 3); return '見なれた町で、家族の近くで暮らしていくことにした。'; } },
+            ],
+        },
+        {
+            id: 'friend_wedding', when: L => L.age >= 24 && L.age <= 38 && friends(L).some(p => p.bond >= 50),
+            run: L => { const f = pick(friends(L).filter(p => p.bond >= 50)); bond(f, 6); add(L, 'heart', 4); add(L, 'charm', 2); return `${f.name}の結婚式でスピーチをした。声がふるえたけれど、心をこめて話せた。`; },
+        },
+        {
+            id: 'license', title: '資格の勉強', when: L => L.age >= 19 && L.age <= 40 && !L.flags.student,
+            text: L => '仕事に役立つ資格を取ろうか迷っている。',
+            choices: [
+                { label: '挑戦する', effect: L => { add(L, 'money', -10); if (L.stats.int + rand(0, 40) >= 65) { add(L, 'skill', 8); add(L, 'heart', 5); mile(L, L.age, '資格を取った'); return '合格した。夜に机に向かった日々が報われた。'; } add(L, 'int', 3); add(L, 'heart', -4); return '一点届かず不合格だった。勉強したことは無駄にならない、と思うことにした。'; } },
+                { label: '今はやめておく', effect: L => { return 'もう少し落ち着いてから考えることにした。'; } },
+            ],
+        },
+        {
+            id: 'big_task', repeat: true, cool: 7, title: '大きな仕事', when: L => L.job && L.age >= 24 && L.age <= 58,
+            text: L => '大事な仕事の責任者を任されそうだ。',
+            choices: [
+                { label: '引き受ける', effect: L => { add(L, 'skill', 6); add(L, 'hp', -6); add(L, 'money', 60); if (chance(0.6)) { add(L, 'heart', 6); return 'やりきった。打ち上げでみんなと乾杯した。'; } add(L, 'heart', -6); return '思うようにいかず、苦い結果に終わった。それでも学んだことは多い。'; } },
+                { label: '今回は断る', effect: L => { add(L, 'heart', 2); return '自分のペースを守ることにした。'; } },
+            ],
+        },
+        { id: 'boss', repeat: true, cool: 10, weight: 0.6, when: L => L.job && ['office', 'care', 'research'].includes(L.job.id) && L.age <= 60, run: L => { add(L, 'heart', -6); add(L, 'hp', -2); return '理不尽なことを言う上司に、しばらく悩まされた。'; } },
+        { id: 'colleague', when: L => L.job && L.age >= 23 && L.age <= 50, run: L => { meet(L); add(L, 'heart', 3); return '気の合う同僚ができて、昼休みが楽しみになった。'; } },
+        {
+            id: 'house', title: '家を買う', when: L => L.age >= 30 && L.age <= 55 && L.money >= 800 && !L.flags.house,
+            text: L => '気になる家を見つけた。思いきって買おうか。',
+            choices: [
+                { label: '買う', effect: L => { add(L, 'money', -800); add(L, 'heart', 10); L.flags.house = true; mile(L, L.age, '家を買った'); return '自分の家の鍵を受け取った。毎年の家賃がかからなくなる。'; } },
+                { label: '借りたまま暮らす', effect: L => { add(L, 'heart', 1); return '身軽なままでいることにした。'; } },
+            ],
+        },
+        // ---- 40〜60 代 ----
+        {
+            id: 'reskill', title: '学び直し', when: L => L.job && L.age >= 38 && L.age <= 56,
+            text: L => '若い人たちの新しいやり方に、ついていけないと感じることが増えた。',
+            choices: [
+                { label: '学び直す', effect: L => { add(L, 'money', -30); add(L, 'int', 5); add(L, 'skill', 5); add(L, 'heart', 2); return '週末に講座に通った。新しいことを知るのは、やはり楽しい。'; } },
+                { label: '慣れたやり方を貫く', effect: L => { add(L, 'heart', 1); add(L, 'skill', -2); return '長年のやり方には、それなりの良さがある。'; } },
+            ],
+        },
+        { id: 'midlife', when: L => L.age >= 40 && L.age <= 50, run: L => { add(L, 'heart', 2); add(L, 'int', 1); return '人生の折り返しを過ぎたと、ふと感じた。これからの時間の使い方を考えた。'; } },
+        {
+            id: 'child_rebel', title: '子どもとの衝突', when: L => children(L).some(c => c.age >= 13 && c.age <= 17),
+            text: L => { const c = children(L).find(c => c.age >= 13 && c.age <= 17); L.flags.rebel = c.id; return `${c.name}が「放っておいて」と部屋にこもるようになった。`; },
+            choices: [
+                { label: 'じっくり向き合う', effect: L => { const c = L.people.find(p => p.id === L.flags.rebel); bond(c, 10); add(L, 'heart', -2); return `何度もぶつかったけれど、${c.name}はやがて本音を話してくれた。`; } },
+                { label: 'そっと見守る', effect: L => { const c = L.people.find(p => p.id === L.flags.rebel); bond(c, -4); add(L, 'heart', 1); return `距離を置いて見守った。${c.name}は自分なりに答えを探しているようだった。`; } },
+            ],
+        },
+        { id: 'child_grad', repeat: true, cool: 3, when: L => children(L).some(c => c.age >= 18 && c.age <= 22), run: L => { const c = children(L).find(c => c.age >= 18 && c.age <= 22); bond(c, 4); add(L, 'heart', 6); return `${c.name}の卒業式。大きくなった背中に、目がうるんだ。`; } },
+        {
+            id: 'parent_care', title: '親の介護', when: L => parents(L).some(p => p.age >= 76),
+            text: L => { const p = parents(L).find(p => p.age >= 76); L.flags.careFor = p.id; return `${p.name}が、ひとりで暮らすのが難しくなってきた。`; },
+            choices: [
+                { label: '自分で支える', effect: L => { const p = L.people.find(q => q.id === L.flags.careFor); add(L, 'money', -80); add(L, 'hp', -5); bond(p, 15); add(L, 'heart', 3); return `${p.name}の家に通う日々がはじまった。昔話をたくさん聞いた。`; } },
+                { label: '施設に頼る', effect: L => { const p = L.people.find(q => q.id === L.flags.careFor); add(L, 'money', -200); bond(p, 2); add(L, 'heart', -2); return `${p.name}は施設で穏やかに暮らしている。休みの日には顔を見に行く。`; } },
+            ],
+        },
+        { id: 'old_friend', repeat: true, cool: 10, weight: 0.6, when: L => L.age >= 40 && friends(L).length > 0, run: L => { const f = friends(L).sort((a, b) => b.bond - a.bond)[0]; bond(f, 6); add(L, 'heart', 4); return `久しぶりに${f.name}から電話があり、つい長話をした。`; } },
+        {
+            id: 'health', title: '体のこと', when: L => L.age >= 35 && L.age <= 60,
+            text: L => '階段で息が切れるようになってきた。',
+            choices: [
+                { label: '運動をはじめる', effect: L => { add(L, 'hp', 7); add(L, 'heart', 2); return '朝のジョギングを続けている。体が軽くなってきた。'; } },
+                { label: '気にしない', effect: L => { add(L, 'hp', -2); return '年のせいだと思うことにした。'; } },
+            ],
+        },
+        // ---- 退職後 ----
+        {
+            id: 'volunteer', title: '地域の活動', when: L => L.flags.retired,
+            text: L => '近所の人から、地域の見守り活動に誘われた。',
+            choices: [
+                { label: '参加する', effect: L => { add(L, 'heart', 6); add(L, 'charm', 2); meet(L); return '子どもたちの登校を見守るのが日課になった。「おはよう」の声が増えた。'; } },
+                { label: '遠慮しておく', effect: L => { add(L, 'heart', 1); return '自分の時間を大切にすることにした。'; } },
+            ],
+        },
+        { id: 'grand_visit', repeat: true, cool: 3, when: L => living(L).some(p => p.rel === 'grandchild' && p.age >= 3), run: L => { const g = pick(living(L).filter(p => p.rel === 'grandchild' && p.age >= 3)); bond(g, 8); add(L, 'heart', 6); return `孫の${g.name}が遊びに来た。帰ったあとの家が、やけに広く感じた。`; } },
+        { id: 'class_reunion', when: L => L.age >= 60 && L.age <= 75, run: L => { add(L, 'heart', 5); return '何十年ぶりかの同窓会。みんな年をとったけれど、笑い方は昔のままだった。'; } },
+        { id: 'garden', when: L => L.flags.retired, run: L => { add(L, 'heart', 4); add(L, 'hp', 2); return 'ベランダで育てたトマトが、初めて赤く実った。'; } },
+        {
+            id: 'memoir', title: '思い出を残す', when: L => L.age >= 70,
+            text: L => 'これまでの歩みを、書き残しておこうかと思い立った。',
+            choices: [
+                { label: '書いてみる', effect: L => { add(L, 'heart', 8); add(L, 'int', 2); mile(L, L.age, '自分の歩みを書き残した'); return '一冊のノートが思い出でいっぱいになった。読み返すと、いい人生だったと思える。'; } },
+                { label: '胸にしまっておく', effect: L => { add(L, 'heart', 2); return '思い出は、自分の中にあればいい。'; } },
+            ],
+        },
         // ---- ふだんの出来事 ----
-        { id: 'test', repeat: true, when: L => L.flags.student && L.age < 19 && L.stats.int >= 60, run: L => { add(L, 'heart', 5); return 'テストで学年でも上のほうの点を取った。'; } },
-        { id: 'fail_test', repeat: true, when: L => L.flags.student && L.age < 19 && L.stats.int < 30, run: L => { add(L, 'heart', -3); add(L, 'int', 2); return 'テストの点がふるわず、居残りで勉強した。'; } },
+        { id: 'test', repeat: true, cool: 2, when: L => L.flags.student && L.age < 19 && L.stats.int >= 60, run: L => { add(L, 'heart', 5); return 'テストで学年でも上のほうの点を取った。'; } },
+        { id: 'fail_test', repeat: true, cool: 2, when: L => L.flags.student && L.age < 19 && L.stats.int < 30, run: L => { add(L, 'heart', -3); add(L, 'int', 2); return 'テストの点がふるわず、居残りで勉強した。'; } },
         { id: 'festival', when: L => L.age >= 13 && L.age <= 18, run: L => { add(L, 'charm', 5); add(L, 'heart', 6); return '文化祭でみんなと出し物をやりきった。'; } },
         { id: 'lost', when: L => L.age >= 7 && L.age <= 11, run: L => { add(L, 'heart', 3); add(L, 'int', 2); return 'ひとりで電車に乗って、隣の町まで冒険した。'; } },
-        { id: 'cold', repeat: true, when: L => L.stats.hp < 50, run: L => { add(L, 'hp', -5); return 'ひどい風邪をひいて、しばらく寝こんだ。'; } },
-        { id: 'lucky', repeat: true, weight: 0.4, when: L => L.age >= 18, run: L => { const m = randInt(3, 30); add(L, 'money', m); add(L, 'heart', 3); return `くじで ${m}万円 が当たった。`; } },
-        { id: 'kindness', repeat: true, weight: 0.4, when: L => true, run: L => { add(L, 'heart', 4); return '見知らぬ人の小さな親切に、一日あたたかい気持ちになった。'; } },
+        { id: 'cold', repeat: true, cool: 3, when: L => L.stats.hp < 50, run: L => { add(L, 'hp', -5); return 'ひどい風邪をひいて、しばらく寝こんだ。'; } },
+        { id: 'lucky', repeat: true, cool: 10, weight: 0.3, when: L => L.age >= 18, run: L => { const m = randInt(3, 30); add(L, 'money', m); add(L, 'heart', 3); return `くじで ${m}万円 が当たった。`; } },
+        { id: 'kindness', repeat: true, cool: 8, weight: 0.4, when: L => true, run: L => { add(L, 'heart', 4); return '見知らぬ人の小さな親切に、一日あたたかい気持ちになった。'; } },
         {
-            id: 'trip', repeat: true, weight: 0.6, title: '旅の誘い', when: L => L.age >= 18 && L.money >= 60,
+            id: 'trip', repeat: true, cool: 4, weight: 0.6, title: '旅の誘い', when: L => L.age >= 18 && L.money >= 60,
             text: L => { const f = pick(friends(L).concat(partner(L) || []).filter(Boolean)); L.flags.tripWith = f ? f.id : null; return f ? `${f.name}から旅行に誘われた。` : 'ふと、遠くへ旅に出たくなった。'; },
             choices: [
                 { label: '行く', effect: L => { add(L, 'money', -50); add(L, 'heart', 10); add(L, 'hp', 2); const f = L.people.find(p => p.id === L.flags.tripWith); if (f) bond(f, 10); return '海の見える町で、忘れられない数日を過ごした。'; } },
@@ -436,16 +602,16 @@ const Life = (() => {
             ],
         },
         {
-            id: 'promotion', repeat: true, when: L => L.job && ['office', 'research', 'care'].includes(L.job.id) && (L.job.bonus || 0) < 0.6 && L.stats.skill >= 50 + (L.job.bonus || 0) * 60 && L.age >= 28,
+            id: 'promotion', repeat: true, cool: 3, when: L => L.job && ['office', 'research', 'care'].includes(L.job.id) && (L.job.bonus || 0) < 0.6 && L.stats.skill >= 50 + (L.job.bonus || 0) * 60 && L.age >= 28,
             run: L => { L.job.bonus = (L.job.bonus || 0) + 0.2; add(L, 'heart', 6); if (!L.flags.promoted) { L.flags.promoted = true; mile(L, L.age, '昇進した'); } return '仕事ぶりが認められて昇進した。'; },
         },
-        { id: 'shop_boom', repeat: true, when: L => L.job && L.job.id === 'shop' && L.stats.skill >= 45, run: L => { L.job.bonus = (L.job.bonus || 0) + 0.25; add(L, 'heart', 6); return '店の評判が口コミで広まり、常連さんが増えた。'; } },
+        { id: 'shop_boom', repeat: true, cool: 3, when: L => L.job && L.job.id === 'shop' && L.stats.skill >= 45, run: L => { L.job.bonus = (L.job.bonus || 0) + 0.25; add(L, 'heart', 6); return '店の評判が口コミで広まり、常連さんが増えた。'; } },
         {
             id: 'artist_hit', when: L => L.job && L.job.id === 'artist' && L.stats.skill >= 50, weight: 2,
             run: L => { L.job.bonus = (L.job.bonus || 0) + 1; add(L, 'heart', 15); add(L, 'charm', 8); mile(L, L.age, '作品が多くの人に届いた'); return '作った作品が話題になり、たくさんの人に届いた。'; },
         },
         {
-            id: 'job_offer', repeat: true, title: '転職の誘い', when: L => L.job && L.age >= 26 && L.age <= 55,
+            id: 'job_offer', repeat: true, cool: 7, weight: 0.6, title: '転職の誘い', when: L => L.job && L.age >= 26 && L.age <= 55,
             text: L => { const ids = Object.keys(JOBS).filter(k => k !== L.job.id && k !== 'research'); L.flags.offer = pick(ids); return `知り合いから「${JOBS[L.flags.offer].name}をやってみないか」と声をかけられた。`; },
             choices: [
                 { label: '新しい仕事に移る', effect: L => { setJob(L, L.flags.offer); add(L, 'skill', -10); add(L, 'heart', 4); mile(L, L.age, `${JOBS[L.job.id].name}に転職した`); return '新しい職場で、一からやり直すことにした。'; } },
@@ -453,7 +619,7 @@ const Life = (() => {
             ],
         },
         {
-            id: 'sick', repeat: true, title: '体の不調', when: L => L.age >= 40 && L.stats.hp < 45,
+            id: 'sick', repeat: true, cool: 2, title: '体の不調', when: L => L.age >= 40 && L.stats.hp < 45,
             text: L => '健康診断で、気になる結果が出た。',
             choices: [
                 { label: '治療に専念する', effect: L => { add(L, 'money', -120); add(L, 'hp', 15); add(L, 'heart', -2); return 'しばらく仕事を休んで治療した。体が軽くなった。'; } },
@@ -469,7 +635,7 @@ const Life = (() => {
             ],
         },
         {
-            id: 'fight', repeat: true, weight: 0.6, title: 'すれ違い', when: L => friends(L).some(p => p.bond >= 40),
+            id: 'fight', repeat: true, cool: 6, weight: 0.6, title: 'すれ違い', when: L => friends(L).some(p => p.bond >= 40),
             text: L => { const f = pick(friends(L).filter(p => p.bond >= 40)); L.flags.fightWith = f.id; return `ささいなことで${f.name}と言い合いになった。`; },
             choices: [
                 { label: '先に謝る', effect: L => { const f = L.people.find(p => p.id === L.flags.fightWith); bond(f, 10); add(L, 'heart', -1); return `${f.name}も「ごめん」と言って、前より仲よくなった。`; } },
@@ -477,7 +643,7 @@ const Life = (() => {
             ],
         },
         {
-            id: 'help', repeat: true, weight: 0.5, title: '友だちの頼み', when: L => L.age >= 20 && friends(L).length > 0,
+            id: 'help', repeat: true, cool: 8, weight: 0.5, title: '友だちの頼み', when: L => L.age >= 20 && friends(L).length > 0,
             text: L => { const f = pick(friends(L)); L.flags.helpWith = f.id; return `${f.name}が困った顔で「少しお金を貸してほしい」と言ってきた。`; },
             choices: [
                 { label: 'お金を貸す', enabled: L => L.money >= 50, need: 'お金 50万円 から', effect: L => { const f = L.people.find(p => p.id === L.flags.helpWith); add(L, 'money', -50); bond(f, 15); return chance(0.6) ? (add(L, 'money', 50), `${f.name}は一年後、きちんと返しに来た。`) : `${f.name}は何度もお礼を言っていた。`; } },
@@ -485,7 +651,7 @@ const Life = (() => {
             ],
         },
         {
-            id: 'moveaway', repeat: true, weight: 0.5, when: L => friends(L).some(p => p.bond < 40),
+            id: 'moveaway', repeat: true, cool: 6, weight: 0.5, when: L => friends(L).some(p => p.bond < 40),
             run: L => { const f = pick(friends(L).filter(p => p.bond < 40)); f.gone = true; if (L.focus === f.id) L.focus = null; return `${f.name}が遠くの町へ引っ越していった。`; },
         },
         {
@@ -493,16 +659,16 @@ const Life = (() => {
             run: L => { const f = pick(L.people.filter(p => p.gone && p.alive)); f.gone = false; f.bond = Math.max(f.bond, 40); add(L, 'heart', 6); return `同窓会で${f.name}と再会した。また連絡を取り合うようになった。`; },
         },
         {
-            id: 'invest', repeat: true, weight: 0.4, title: 'お金の使い道', when: L => L.age >= 25 && L.money >= 300,
+            id: 'invest', repeat: true, cool: 6, weight: 0.4, title: 'お金の使い道', when: L => L.age >= 25 && L.money >= 300,
             text: L => 'たまったお金を、増やしてみようかと考えた。',
             choices: [
                 { label: '思いきって投資する', effect: L => { const v = Math.round(L.money * 0.3); if (chance(0.55)) { add(L, 'money', v); add(L, 'heart', 4); return `うまくいって ${v}万円 増えた。`; } add(L, 'money', -v); add(L, 'heart', -6); return `相場が崩れ、${v}万円 減ってしまった。`; } },
                 { label: 'こつこつ貯める', effect: L => { add(L, 'heart', 1); return '堅実がいちばん、と思うことにした。'; } },
             ],
         },
-        { id: 'burnout', repeat: true, when: L => (L.alloc.work || 0) >= 4 && L.stats.hp < 40, run: L => { add(L, 'hp', -6); add(L, 'heart', -10); return '働きすぎて、朝ベッドから起き上がれない日が続いた。'; } },
+        { id: 'burnout', repeat: true, cool: 2, when: L => (L.alloc.work || 0) >= 4 && L.stats.hp < 40, run: L => { add(L, 'hp', -6); add(L, 'heart', -10); return '働きすぎて、朝ベッドから起き上がれない日が続いた。'; } },
         { id: 'hobby_find', when: L => L.age >= 30, run: L => { add(L, 'heart', 8); return pick(['陶芸', '登山', '家庭菜園', '写真', '楽器']) + 'という新しい楽しみを見つけた。'; } },
-        { id: 'walk', repeat: true, when: L => L.flags.retired, run: L => { add(L, 'hp', 3); add(L, 'heart', 3); return '朝の散歩が日課になった。季節の移ろいがよく分かる。'; } },
+        { id: 'walk', repeat: true, cool: 4, when: L => L.flags.retired, run: L => { add(L, 'hp', 3); add(L, 'heart', 3); return '朝の散歩が日課になった。季節の移ろいがよく分かる。'; } },
         { id: 'pet_bye', when: L => L.pet && L.age >= 25 && L.flags.petBye !== true, run: L => { L.pet = false; L.flags.petBye = true; add(L, 'heart', -10); mile(L, L.age, '猫のモモを見送った'); return '長い時間を一緒に過ごしたモモが、眠るように旅立った。'; } },
     ];
 
@@ -523,16 +689,20 @@ const Life = (() => {
 
     // 年が明けたときの出来事を選ぶ
     function pickEvent(L) {
+        L.seen = L.seen || {};
         const ok = (e) => (e.repeat || !L.done[e.id]) && safe(() => e.when(L));
         const fixed = EVENTS.filter(e => e.fixed && ok(e));
         if (fixed.length) return fixed[0];
         if (!chance(0.6)) return null;
-        const pool = EVENTS.filter(e => !e.fixed && ok(e));
+        const rested = (e) => !(e.id in L.seen) || L.age - L.seen[e.id] >= (e.cool ?? 5);
+        const pool = EVENTS.filter(e => !e.fixed && rested(e) && ok(e));
         if (!pool.length) return null;
         const total = pool.reduce((s, e) => s + (e.weight || 1), 0);
         let r = Math.random() * total;
-        for (const e of pool) { r -= (e.weight || 1); if (r <= 0) return e; }
-        return pool[pool.length - 1];
+        let chosen = pool[pool.length - 1];
+        for (const e of pool) { r -= (e.weight || 1); if (r <= 0) { chosen = e; break; } }
+        L.seen[chosen.id] = L.age;
+        return chosen;
     }
     function safe(fn) { try { return fn(); } catch (err) { console.error(err); return false; } }
     const findEvent = (id) => EVENTS.find(e => e.id === id);
@@ -540,24 +710,28 @@ const Life = (() => {
     // 人生のまとめ: 称号を選ぶ
     function titles(L) {
         const t = [];
-        const close = L.people.filter(p => p.bond >= 70).length;
+        const close = L.people.filter(p => p.alive && p.bond >= 75).length;
+        const avgHeart = L.peak.years ? L.peak.heartSum / L.peak.years : 0;
         if (L.people.some(p => p.rel === 'spouse') && L.people.some(p => p.rel === 'child')) t.push('家族に囲まれた人生');
-        if (close >= 4) t.push('たくさんの人に愛された人生');
+        if (close >= 5) t.push('たくさんの人に愛された人生');
         if (L.peak.int >= 88) t.push('学びつづけた人生');
         if (L.peak.skill >= 92) t.push('道を極めた人生');
-        if (L.peak.money >= 3000) t.push('豊かな財を築いた人生');
+        if (L.peak.money >= 5000) t.push('豊かな財を築いた人生');
         if (L.age >= 90) t.push('長く歩みつづけた人生');
-        if (L.peak.heart >= 90) t.push('笑顔の多い人生');
+        if (avgHeart >= 77) t.push('笑顔の多い人生');
         if (!t.length) t.push('自分らしく歩んだ人生');
         return t.slice(0, 3);
     }
     function trackPeak(L) {
         for (const k of Object.keys(L.stats)) L.peak[k] = Math.max(L.peak[k] || 0, L.stats[k]);
         L.peak.money = Math.max(L.peak.money || 0, L.money);
+        // 心の平均を出すための合計
+        L.peak.heartSum = (L.peak.heartSum || 0) + L.stats.heart;
+        L.peak.years = (L.peak.years || 0) + 1;
     }
 
     return {
-        STAT_LABELS, ACTS, JOBS, NAMES, newLife, stage, points, acts, fixAlloc, used, applyYear, checkDeath,
+        STAT_LABELS, ACTS, JOBS, NAMES, HOMES, TRAITS, newLife, stage, points, acts, fixAlloc, used, applyYear, checkDeath,
         pickEvent, findEvent, titles, trackPeak, living, partner, relLabel, pick, EVENTS,
     };
 })();

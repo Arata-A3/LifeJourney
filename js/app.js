@@ -1,7 +1,7 @@
 // 画面の描画と操作、セーブ
 'use strict';
 
-const APP_VERSION = '0.1';
+const APP_VERSION = '0.2';
 const SAVE_KEY = 'lifejourney_save';
 const SAVE_VERSION = 1;
 const DIALOG_GUARD_MS = 400;
@@ -111,7 +111,7 @@ function renderTitle() {
 // ---- 人生の画面 ----
 let lastDelta = {};
 const STAT_COLORS = { hp: 'var(--c-hp)', int: 'var(--c-int)', heart: 'var(--c-heart)', charm: 'var(--c-charm)', skill: 'var(--c-skill)' };
-const REL_COLORS = { parent: 'var(--c-rest)', friend: 'var(--c-int)', partner: 'var(--c-charm)', spouse: 'var(--c-charm)', child: 'var(--accent)', grandchild: 'var(--accent)' };
+const REL_COLORS = { parent: 'var(--c-rest)', sibling: 'var(--c-rest)', friend: 'var(--c-int)', partner: 'var(--c-charm)', spouse: 'var(--c-charm)', child: 'var(--accent)', grandchild: 'var(--accent)' };
 
 function renderLife() {
     const L = game.life;
@@ -180,12 +180,12 @@ function onAllocClick(e) {
     saveGame();
 }
 
-function personOrder(p) { return { spouse: 0, partner: 0, child: 1, grandchild: 2, parent: 3, friend: 4 }[p.rel] ?? 5; }
+function personOrder(p) { return { spouse: 0, partner: 0, child: 1, grandchild: 2, parent: 3, sibling: 3, friend: 4 }[p.rel] ?? 5; }
 function renderPeople(el, L, clickable) {
     const list = Life.living(L).sort((a, b) => personOrder(a) - personOrder(b) || b.bond - a.bond);
     if (!list.length) { el.innerHTML = '<span class="empty">今はひとり。人づきあいで出会いが生まれます。</span>'; return; }
     el.innerHTML = list.map(p => {
-        const initial = p.name === 'お母さん' ? '母' : p.name === 'お父さん' ? '父' : p.name[0];
+        const initial = { 'お母さん': '母', 'お父さん': '父', 'お兄ちゃん': '兄', 'お姉ちゃん': '姉' }[p.name] || p.name[0];
         const focus = clickable && L.focus === p.id;
         return `<${clickable ? 'button type="button"' : 'div'} class="person${focus ? ' focus' : ''}" data-id="${p.id}">
             <span class="av" style="background:${REL_COLORS[p.rel] || 'var(--muted)'}">${esc(initial)}</span>
