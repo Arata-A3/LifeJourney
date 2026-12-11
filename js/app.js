@@ -1,7 +1,7 @@
 // 画面の描画と操作、セーブ
 'use strict';
 
-const APP_VERSION = '0.3';
+const APP_VERSION = '0.4';
 const SAVE_KEY = 'lifejourney_save';
 const SAVE_VERSION = 1;
 const DIALOG_GUARD_MS = 400;
@@ -11,6 +11,8 @@ const ICON_PATHS = {
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
     book: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 19v3H6.5"/>',
+    tree: '<path d="M12 22v-8"/><path d="M12 14c-4 0-7-2.5-7-6 3 0 7 1.5 7 6z"/><path d="M12 12c0-4 3-7 7-7 0 4-3 7-7 7z"/>',
+    flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
 };
 function icon(name) {
@@ -24,8 +26,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---- セーブ ----
-// book: 図鑑（出会った出来事・称号・仕事・生まれ）。legacy: 次の人生に使える想い。birth: 選んでいる生まれ
-const DEFAULT_GAME = { saveVersion: SAVE_VERSION, lastVersion: '', settings: { appearance: 'dark' }, life: null, history: [], book: {}, legacy: 0, birth: {} };
+// book: 図鑑（出会った出来事・称号・仕事・生まれ・挑戦）。legacy: 次の人生に使える想い。birth: 選んでいる生まれ。perks: 開いた想いの木
+const DEFAULT_GAME = { saveVersion: SAVE_VERSION, lastVersion: '', settings: { appearance: 'dark' }, life: null, history: [], book: {}, legacy: 0, birth: {}, perks: {} };
 let game = structuredClone(DEFAULT_GAME);
 let resetting = false;
 let hadSave = false;
@@ -56,6 +58,7 @@ function loadGame() {
     game.book = p.book && typeof p.book === 'object' ? p.book : {};
     game.legacy = Number.isFinite(p.legacy) ? p.legacy : 0;
     game.birth = p.birth && typeof p.birth === 'object' ? p.birth : {};
+    game.perks = p.perks && typeof p.perks === 'object' ? p.perks : {};
     game.saveVersion = SAVE_VERSION;
 }
 setInterval(saveGame, 10000);
@@ -124,6 +127,7 @@ function openBook() {
         bookSection('仕事', Object.entries(Life.JOBS).map(([id, j]) => ({ name: j.name, got: has('jobs', id) }))) +
         bookSection('生まれた家', Object.entries(Life.HOMES).map(([id, h]) => ({ name: h.name, got: has('homes', id) }))) +
         bookSection('性格', Object.entries(Life.TRAITS).map(([id, t]) => ({ name: t.name, got: has('traits', id) }))) +
+        bookSection('果たした挑戦', Object.entries(Life.CHALLENGES).map(([id, c]) => ({ name: c.name, got: has('challenges', id) }))) +
         bookSection('出来事', events);
     openDialog($('book-dialog'));
 }
@@ -139,16 +143,25 @@ function birthCost(b) {
 let birthDraft = {};
 function renderBirthDialog() {
     const b = birthDraft;
+    // 挑戦「貧しさからの出発」では家を選べない
+    const fixedHome = b.challenge === 'rags';
+    if (fixedHome) b.home = null;
     const chip = (group, id, label, cost, ok) =>
         `<button type="button" data-g="${group}" data-v="${id}" class="${(b[group] || '') === id ? 'on' : ''}" ${ok ? '' : 'disabled'}>${esc(label)}${cost ? `<span class="cost">${cost}</span>` : ''}</button>`;
-    const group = (title, inner, hint) => `<div class="sub">${title}</div><div class="chips">${inner}</div>${hint ? `<p class="hint">${hint}</p>` : ''}`;
+    const group = (title, inner, hint) => `<div class="sub">${title}</div><div class="chips">${inner}</div>${hint ? `<div class="hint">${hint}</div>` : ''}`;
     $('birth-groups').innerHTML =
-        group('生まれた家', chip('home', '', 'おまかせ', 0, true) + Object.entries(Life.HOMES).map(([id, h]) => has('homes', id) ? chip('home', id, h.name, HOME_COST[id], true) : chip('home', id, '？？？', 0, false)).join('')) +
+        group('生まれた家', chip('home', '', 'おまかせ', 0, !fixedHome) + Object.entries(Life.HOMES).map(([id, h]) => has('homes', id) ? chip('home', id, h.name, HOME_COST[id], !fixedHome) : chip('home', id, '？？？', 0, false)).join(''), fixedHome ? 'この挑戦では、つつましい家に生まれます。' : '') +
         group('性格', chip('trait', '', 'おまかせ', 0, true) + Object.entries(Life.TRAITS).map(([id, t]) => has('traits', id) ? chip('trait', id, t.name, TRAIT_COST, true) : chip('trait', id, '？？？', 0, false)).join('')) +
-        group('引き継ぐ力', chip('bonus', '', 'なし', 0, true) + Object.entries(BONUS).map(([k, n]) => chip('bonus', k, `${n} +${BONUS_VALUE}`, BONUS_COST, true)).join(''));
+        group('引き継ぐ力', chip('bonus', '', 'なし', 0, true) + Object.entries(BONUS).map(([k, n]) => chip('bonus', k, `${n} +${BONUS_VALUE}`, BONUS_COST, true)).join('')) +
+        group('挑戦', chip('challenge', '', 'なし', 0, true) + Object.entries(Life.CHALLENGES).map(([id, c]) => chip('challenge', id, c.name, 0, true)).join(''), challengeHint(b.challenge));
     const cost = birthCost(b);
     $('birth-cost').textContent = `使う想い ${cost} / いまの想い ${game.legacy}`;
     $('btn-birth-ok').disabled = cost > game.legacy;
+}
+function challengeHint(id) {
+    const c = Life.CHALLENGES[id];
+    if (!c) return '挑戦を選ぶと、しばりのある人生になります。目標を果たすと、想いを多く受け取れます。';
+    return `しばり: ${esc(c.rule)}<br>目標: ${esc(c.goal)}。果たすと想い +${c.reward}${has('challenges', id) ? '<br>果たしたことがある挑戦です。' : ''}`;
 }
 function openBirth() {
     birthDraft = { ...game.birth };
@@ -157,8 +170,43 @@ function openBirth() {
 }
 function birthSummary() {
     const b = game.birth;
-    const parts = [b.home && Life.HOMES[b.home].name, b.trait && Life.TRAITS[b.trait].name, b.bonus && `${BONUS[b.bonus]} +${BONUS_VALUE}`].filter(Boolean);
+    const parts = [b.challenge && Life.CHALLENGES[b.challenge] && `挑戦「${Life.CHALLENGES[b.challenge].name}」`, b.home && Life.HOMES[b.home].name, b.trait && Life.TRAITS[b.trait].name, b.bonus && `${BONUS[b.bonus]} +${BONUS_VALUE}`].filter(Boolean);
     return parts.length ? parts.join('・') : 'おまかせ';
+}
+
+// ---- 想いの木 ----
+const perkCount = () => Object.keys(game.perks).filter(k => game.perks[k]).length;
+function perkState(id) {
+    const p = Life.PERKS[id];
+    if (game.perks[id]) return 'own';
+    if (p.req && !game.perks[p.req]) return 'lock';
+    if (p.reqCount && perkCount() < p.reqCount) return 'lock';
+    return game.legacy >= p.cost ? 'open' : 'poor';
+}
+function renderTree() {
+    const branches = {};
+    for (const [id, p] of Object.entries(Life.PERKS)) (branches[p.branch] || (branches[p.branch] = [])).push(id);
+    $('tree-left').textContent = `いまの想い ${game.legacy}`;
+    $('tree-body').innerHTML = Object.entries(branches).map(([name, ids]) => `<div class="book-sec"><h3><span>${name}</span></h3><div class="tree-row">${ids.map(id => {
+        const p = Life.PERKS[id], st = perkState(id);
+        const need = st === 'lock' ? (p.req ? `「${Life.PERKS[p.req].name}」を開くと` : `ほかを ${p.reqCount} つ開くと`) : st === 'own' ? '開いた' : `想い ${p.cost}`;
+        return `<button type="button" class="perk ${st}" data-perk="${id}" ${st === 'open' ? '' : 'aria-disabled="true"'}><b>${esc(p.name)}</b><span>${esc(p.desc)}</span><em>${need}</em></button>`;
+    }).join('')}</div></div>`).join('');
+}
+function openTree() { renderTree(); openDialog($('tree-dialog')); }
+function onTreeClick(e) {
+    const b = e.target.closest('button[data-perk]');
+    if (!b) return;
+    const id = b.dataset.perk, p = Life.PERKS[id], st = perkState(id);
+    if (st === 'own') return;
+    if (st === 'lock') { toast('先に、ほかの力を開いてください'); return; }
+    if (st === 'poor') { toast(`想いが足りません。あと ${p.cost - game.legacy}`); return; }
+    if (!confirm(`想いを ${p.cost} 使って「${p.name}」を開きますか。次の人生から、ずっと効きます`)) return;
+    game.legacy -= p.cost;
+    game.perks[id] = true;
+    saveGame();
+    renderTree();
+    renderTitle();
 }
 
 // ---- はじめの画面 ----
@@ -189,6 +237,7 @@ function renderLife() {
     const sp = Life.partner(L);
     $('who').textContent = L.name + (sp ? `・${sp.rel === 'spouse' ? '夫婦' : '恋人'}の${sp.name}と` : '');
     renderTimeline($('timeline'), L);
+    renderChallenge(L);
     renderStats(L);
     renderAlloc(L);
     renderActions(L);
@@ -196,11 +245,20 @@ function renderLife() {
     renderRecent(L);
 }
 
+function renderChallenge(L) {
+    const c = Life.challengeOf(L);
+    $('challenge-card').hidden = !c;
+    if (!c) return;
+    const ok = Life.challengeDone(L);
+    $('challenge-body').innerHTML = `<div class="ch-name">${esc(c.name)}</div><div class="hint">目標: ${esc(c.goal)}<br>しばり: ${esc(c.rule)}</div><div class="ch-prog${ok ? ' ok' : ''}">${esc(c.progress(L))}${ok ? '・果たした' : ''}</div>`;
+}
+const actsLeft = (L) => Life.actionLimit(L) - (L.actAge === L.age ? (L.actN || 0) : 0);
 function renderActions(L) {
-    const acted = L.actedAge === L.age;
+    const left = actsLeft(L), acted = left <= 0;
     const badge = $('act-left');
-    badge.textContent = acted ? 'この一年は動いた' : 'あと 1';
+    badge.textContent = acted ? 'この一年は動いた' : `あと ${left}`;
     badge.classList.toggle('zero', acted);
+    $('act-hint').textContent = `1 年に ${Life.actionLimit(L)} つ、自分で決めて行えます。`;
     const list = Life.actionsFor(L);
     $('actions').innerHTML = list.length
         ? list.map(a => `<button type="button" data-aid="${a.id}" ${acted ? 'disabled' : ''}>${esc(a.label)}</button>`).join('')
@@ -209,14 +267,15 @@ function renderActions(L) {
 async function onActionClick(e) {
     const b = e.target.closest('button[data-aid]');
     const L = game.life;
-    if (!b || busy || L.actedAge === L.age) return;
+    if (!b || busy || actsLeft(L) <= 0) return;
     const a = Life.ACTIONS.find(x => x.id === b.dataset.aid);
     if (!a) return;
     busy = true;
     try {
         const result = await showChoice(a, L);
         if (result == null) return;
-        L.actedAge = L.age;
+        L.actN = (L.actAge === L.age ? (L.actN || 0) : 0) + 1;
+        L.actAge = L.age;
         L.log.push({ age: L.age, text: result });
         if (L.log.length > 40) L.log = L.log.slice(-40);
         if (L.job) note('jobs', L.job.id);
@@ -265,6 +324,17 @@ function renderAlloc(L) {
             `<button type="button" class="${i < v ? 'on' : ''}" data-act="${k}" data-n="${i + 1}" aria-label="${a.label} ${i + 1}"></button>`).join('');
         return `<div class="alloc" style="--c:var(--c-${a.color})"><span>${a.label}</span><div class="dots">${dots}</div></div>`;
     }).join('');
+    renderForecast(L);
+}
+// この割り振りで 1 年過ごしたときの見通し
+function renderForecast(L) {
+    const f = Life.forecast(L);
+    const keys = ['hp', 'int', 'heart', 'charm', 'skill'].filter(k => f.delta[k] && (k !== 'skill' || L.age >= 16));
+    const chip = (label, v, text) => `<span class="fc ${v > 0 ? 'up' : 'down'}">${label} ${v > 0 ? '+' : ''}${text}</span>`;
+    const items = keys.map(k => chip(Life.STAT_LABELS[k], f.delta[k], f.delta[k]));
+    if (f.delta.money) items.push(chip('お金', f.delta.money, formatMoney(f.delta.money).replace('-', '')));
+    $('forecast').innerHTML = `<div class="fc-head">この割り振りでの見通し</div><div class="fc-list">${items.join('') || '<span class="empty">大きな変化はない</span>'}</div>` +
+        f.warn.map(w => `<div class="fc-warn">${esc(w)}</div>`).join('');
 }
 
 function onAllocClick(e) {
@@ -371,7 +441,8 @@ function showChoice(e, L) {
         const choices = Life.choicesOf(e, L);
         box.innerHTML = choices.map((c, i) => {
             const ok = !c.enabled || c.enabled(L);
-            return `<button type="button" class="choice" data-i="${i}" ${ok ? '' : 'disabled'}>${esc(c.label)}${ok ? '' : `<span class="need">${esc(c.need || '')}</span>`}</button>`;
+            const odds = ok && c.odds ? `<span class="odds">見込み ${Math.round(c.odds(L) * 100)}%</span>` : '';
+            return `<button type="button" class="choice" data-i="${i}" ${ok ? '' : 'disabled'}>${esc(c.label)}${odds}${ok ? '' : `<span class="need">${esc(c.need || '')}</span>`}</button>`;
         }).join('');
         box.onclick = (ev) => {
             const b = ev.target.closest('button.choice');
@@ -397,7 +468,9 @@ function endLife(cause) {
     L.titles = Life.titles(L);
     const ids = Life.titleIds(L);
     ids.forEach(id => note('titles', id));
-    L.legacyGot = Math.floor(L.age / 10) + ids.filter(id => id !== 'free').length * 2 + Math.min(10, L.finds || 0);
+    L.challengeOk = Life.challengeDone(L);
+    if (L.challengeOk) note('challenges', L.challenge);
+    L.legacyGot = Math.floor(L.age / 10) + ids.filter(id => id !== 'free').length * 2 + Math.min(10, L.finds || 0) + (L.challengeOk ? Life.challengeOf(L).reward : 0);
     game.legacy += L.legacyGot;
     game.history.push({ name: L.name, age: L.age, titles: L.titles, cause, date: new Date().toISOString().slice(0, 10) });
     if (game.history.length > 30) game.history = game.history.slice(-30);
@@ -411,7 +484,9 @@ function renderEnd() {
     $('end-age').textContent = L.age;
     $('end-cause').textContent = L.cause + '。';
     $('end-titles').innerHTML = (L.titles || []).map(t => `<span>${esc(t)}</span>`).join('');
-    $('end-legacy').textContent = L.legacyGot ? `想いを ${L.legacyGot} 受け取った。いまの想いは ${game.legacy}。次の人生の生まれを選ぶのに使えます。` : '';
+    const c = Life.challengeOf(L);
+    const ch = c ? (L.challengeOk ? `挑戦「${c.name}」を果たした。想い +${c.reward}。` : `挑戦「${c.name}」は果たせなかった。`) : '';
+    $('end-legacy').textContent = (ch ? ch + ' ' : '') + (L.legacyGot ? `想いを ${L.legacyGot} 受け取った。いまの想いは ${game.legacy}。想いの木や、次の人生の生まれに使えます。` : '');
     $('end-road').innerHTML = L.milestones.map(m => `<li><span class="ag">${m.age}歳</span>${esc(m.text)}</li>`).join('');
     renderPeople($('end-people'), L, false);
 }
@@ -422,7 +497,7 @@ function startLife() {
     if (game.life && !game.life.ended && !confirm('今の人生の続きは消えます。新しく生まれますか')) return;
     const b = birthCost(game.birth) <= game.legacy ? game.birth : {};
     game.legacy -= birthCost(b);
-    game.life = Life.newLife(name, { home: b.home, trait: b.trait, bonus: b.bonus ? { [b.bonus]: BONUS_VALUE } : {} });
+    game.life = Life.newLife(name, { home: b.home, trait: b.trait, bonus: b.bonus ? { [b.bonus]: BONUS_VALUE } : {}, perks: game.perks, challenge: b.challenge });
     game.birth = {};
     note('homes', game.life.origin.home);
     note('traits', game.life.origin.trait);
@@ -471,6 +546,8 @@ function init() {
     $('alloc').addEventListener('click', onAllocClick);
     $('actions').addEventListener('click', onActionClick);
     $('btn-book').addEventListener('click', openBook);
+    $('btn-tree').addEventListener('click', openTree);
+    $('tree-body').addEventListener('click', onTreeClick);
     $('btn-birth').addEventListener('click', openBirth);
     $('birth-groups').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-g]');
@@ -485,7 +562,7 @@ function init() {
         $('birth-dialog').close();
         renderTitle();
     });
-    for (const id of ['birth-dialog', 'book-dialog']) {
+    for (const id of ['birth-dialog', 'book-dialog', 'tree-dialog']) {
         const d = $(id);
         d.querySelector('[data-close]').addEventListener('click', () => d.close());
         d.addEventListener('click', (e) => { if (e.target === d) d.close(); });

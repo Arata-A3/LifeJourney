@@ -105,6 +105,7 @@ try {
     await click('.dots button[data-act="rest"][data-n="3"]');
     check('空きがないと増えない', await ev(`game.life.alloc.rest`) === 1);
     check('割り振りが上限を超えない', await ev(`Life.used(game.life) <= Life.points(game.life)`));
+    check('見通しが出る', await ev(`document.querySelectorAll('#forecast .fc').length`) >= 1);
 
     // 4. 大切にする人を選ぶ
     await click('#people .person');
@@ -129,12 +130,12 @@ try {
     check('自分から動く行動が並ぶ', await ev(`document.querySelectorAll('#actions button[data-aid]').length`) >= 2);
     await click('#actions button[data-aid="a_lesson"]'); await sleep(150);
     await ev(`[...document.querySelectorAll('#ev-choices .choice')].find(b => b.textContent === 'やめておく').click()`); await sleep(150);
-    check('やめておくと、まだ動ける', await ev(`game.life.actedAge !== game.life.age && !document.getElementById('event-dialog').open`));
+    check('やめておくと、まだ動ける', await ev(`actsLeft(game.life) === 1 && !document.getElementById('event-dialog').open`));
     await ev(`game.life.money = 500`);
     await click('#actions button[data-aid="a_lesson"]'); await sleep(150);
     await ev(`document.querySelector('#ev-choices .choice:not(:disabled)').click()`); await sleep(150);
     await ev(`document.querySelector('#ev-choices .choice.primary').click()`); await sleep(150);
-    check('行うと、この一年はもう動けない', await ev(`game.life.actedAge === game.life.age && document.querySelector('#actions button[data-aid]').disabled`));
+    check('行うと、この一年はもう動けない', await ev(`actsLeft(game.life) === 0 && document.querySelector('#actions button[data-aid]').disabled`));
     check('行った結果が出来事に残る', await ev(`document.querySelector('#recent div').textContent.includes('通いはじめた')`));
 
     // 6. 再読み込みしても続きから
@@ -161,7 +162,7 @@ try {
 
     // 8b. 図鑑と、生まれを選ぶ
     await click('#btn-book'); await sleep(150);
-    check('図鑑が開く', await ev(`document.getElementById('book-dialog').open && document.querySelectorAll('#book-body .book-sec').length === 5`));
+    check('図鑑が開く', await ev(`document.getElementById('book-dialog').open && document.querySelectorAll('#book-body .book-sec').length === 6`));
     await shot('06-book');
     await ev(`document.getElementById('book-dialog').close()`);
     const legacy = await ev(`game.legacy`), home = await ev(`game.life.origin.home`);
@@ -175,6 +176,26 @@ try {
     await click('#btn-born'); await sleep(200);
     await ev(`window.__ljGuardMs = 0`); await resolveDialogs();
     check('選んだ生まれで生まれ、想いが減る', await ev(`game.life.origin.home`) === home && await ev(`game.legacy`) === legacy - 2 - ({ rich: 3, normal: 1, modest: 1 })[home]);
+    await click('#btn-settings'); await sleep(150);
+    await ev(`confirm = () => true; document.getElementById('btn-giveup').click()`); await sleep(150);
+
+    // 8c. 想いの木と挑戦
+    await ev(`game.legacy = 20; renderTitle()`);
+    await click('#btn-tree'); await sleep(150);
+    await ev(`confirm = () => true; document.querySelector('#tree-body button[data-perk="body1"]').click()`); await sleep(100);
+    check('想いの木で力を開ける', await ev(`game.perks.body1 === true && game.legacy === 17`));
+    check('先のものは開けない', await ev(`document.querySelector('#tree-body button[data-perk="body3"]').classList.contains('lock')`));
+    await shot('07b-tree');
+    await ev(`document.getElementById('tree-dialog').close()`);
+    await click('#btn-birth'); await sleep(150);
+    await ev(`document.querySelector('#birth-groups button[data-g="challenge"][data-v="rags"]').click()`);
+    check('貧しさの挑戦では家を選べない', await ev(`document.querySelectorAll('#birth-groups button[data-g="home"]:disabled').length`) === 4);
+    await shot('07c-challenge');
+    await click('#btn-birth-ok'); await sleep(150);
+    await click('#btn-born'); await sleep(200);
+    await ev(`window.__ljGuardMs = 0`); await resolveDialogs();
+    check('挑戦の人生になる', await ev(`game.life.challenge === 'rags' && game.life.origin.home === 'modest' && game.life.perks.body1 && !document.getElementById('challenge-card').hidden`));
+    await shot('07d-life-challenge', true);
     await click('#btn-settings'); await sleep(150);
     await ev(`confirm = () => true; document.getElementById('btn-giveup').click()`); await sleep(150);
 

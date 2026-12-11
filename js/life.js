@@ -3,9 +3,13 @@
 
 const Life = (() => {
     const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
-    const rand = (a, b) => a + Math.random() * (b - a);
+    // 見通しの計算中（det）は、運の要素を真ん中の値にする
+    let det = false;
+    const rand = (a, b) => det ? (a + b) / 2 : a + Math.random() * (b - a);
     const randInt = (a, b) => Math.floor(rand(a, b + 1));
-    const chance = (p) => Math.random() < p;
+    const chance = (p) => !det && Math.random() < p;
+    // v + rand(lo, hi) >= need となる見込み
+    const oddsOf = (v, lo, hi, need) => clamp((v + hi - need) / (hi - lo), 0, 1);
     const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
     const STAT_LABELS = { hp: '体力', int: '知力', heart: '心', charm: '魅力', skill: '仕事の腕' };
@@ -68,9 +72,41 @@ const Life = (() => {
     };
     const traitOf = (L) => TRAITS[L.origin && L.origin.trait] || {};
 
+    // 想いの木: 想いで開く、ずっと続く強化。req: 先に開くもの、reqCount: 開いている数
+    const PERKS = {
+        body1: { branch: '体', name: '丈夫な体', desc: '生まれたときの体力 +6', cost: 3 },
+        body2: { branch: '体', name: '養生', desc: '休むで戻る体力 +25%', cost: 5, req: 'body1' },
+        body3: { branch: '体', name: '長寿', desc: '年をとってから病に倒れる見込み -20%', cost: 8, req: 'body2' },
+        mind1: { branch: '学び', name: '学ぶ楽しさ', desc: '勉強・学びの伸び +10%', cost: 3 },
+        mind2: { branch: '学び', name: '衰えない頭', desc: '大人になってからの知力の衰えが半分', cost: 5, req: 'mind1' },
+        mind3: { branch: '学び', name: 'ひらめき', desc: '試験に受かる見込みが上がる', cost: 8, req: 'mind2' },
+        bond1: { branch: '人', name: '人の縁', desc: '知り合いができやすい', cost: 3 },
+        bond2: { branch: '人', name: '深いきずな', desc: 'きずなが薄れにくい', cost: 5, req: 'bond1' },
+        bond3: { branch: '人', name: '想いが届く', desc: '告白・結婚の申し込みがうまくいきやすい', cost: 8, req: 'bond2' },
+        work1: { branch: '仕事', name: '手に職', desc: '仕事の腕の伸び +10%', cost: 3 },
+        work2: { branch: '仕事', name: '商才', desc: '仕事の収入 +10%', cost: 6, req: 'work1' },
+        work3: { branch: '仕事', name: '門出の資金', desc: '18 歳のとき、家族から 200万円 を受け取る', cost: 8, req: 'work2' },
+        time1: { branch: '時間', name: 'ゆとりの一年', desc: '13〜64 歳の時間が 1 マス増える', cost: 12, reqCount: 4 },
+        time2: { branch: '時間', name: '二つめの一歩', desc: '自分から動く行動が 1 年に 2 つになる', cost: 12, reqCount: 7 },
+    };
+    const perk = (L, id) => !!(L.perks && L.perks[id]);
+    const actionLimit = (L) => perk(L, 'time2') ? 2 : 1;
+
+    // 挑戦: しばりのある人生。目標を果たすと想いを多く受け取る
+    const CHALLENGES = {
+        rags: { name: '貧しさからの出発', rule: 'つつましい家に生まれ、暮らしにかかるお金が 2 割増える', goal: 'お金を 3000万円 ためる', reward: 10, test: L => (L.peak.money || 0) >= 3000, progress: L => `いちばん多いとき ${Math.round(L.peak.money || 0)}万円 / 3000万円` },
+        busy: { name: '時間の足りない人生', rule: '毎年の時間が 1 マス少ない', goal: '称号を 3 つ得る', reward: 10, test: L => titleIds(L).filter(t => t !== 'free').length >= 3, progress: L => `いまの称号 ${titleIds(L).filter(t => t !== 'free').length} / 3` },
+        frail: { name: '体の弱い生まれ', rule: '生まれたときの体力が 20 低い', goal: '80 歳まで生きる', reward: 10, test: L => L.age >= 80, progress: L => `${L.age} / 80 歳` },
+        alone: { name: 'ひとりの道', rule: '結婚しない', goal: '5 人とのきずなを 75 以上にする', reward: 8, test: L => living(L).filter(p => p.bond >= 75).length >= 5, progress: L => `きずな 75 以上 ${living(L).filter(p => p.bond >= 75).length} / 5 人` },
+        bigfamily: { name: '大家族', rule: '子ども 1 人にかかるお金が倍になる', goal: '子ども 3 人と、孫 1 人に恵まれる', reward: 8, test: L => L.people.filter(p => p.rel === 'child').length >= 3 && L.people.some(p => p.rel === 'grandchild'), progress: L => `子ども ${L.people.filter(p => p.rel === 'child').length} / 3 人・孫 ${L.people.filter(p => p.rel === 'grandchild').length} / 1 人` },
+        pure: { name: '想いに頼らない', rule: '想いの木の力を使わない', goal: '称号を 4 つ得る', reward: 12, test: L => titleIds(L).filter(t => t !== 'free').length >= 4, progress: L => `いまの称号 ${titleIds(L).filter(t => t !== 'free').length} / 4` },
+    };
+    const challengeOf = (L) => CHALLENGES[L.challenge] || null;
+    const challengeDone = (L) => { const c = challengeOf(L); return !!c && !!safe(() => c.test(L)); };
+
     // ---- 人生をつくる ----
     let nextId = 1;
-    // opts: { home, trait, bonus: { 能力: 値 } }。指定がなければランダム
+    // opts: { home, trait, bonus: { 能力: 値 }, perks: { 想いの木: true }, challenge }。指定がなければランダム
     function newLife(name, opts = {}) {
         const momAge = randInt(26, 36), dadAge = momAge + randInt(-2, 4);
         const L = {
@@ -91,7 +127,10 @@ const Life = (() => {
             cause: '',
             peak: {},
             seen: {},
+            challenge: CHALLENGES[opts.challenge] ? opts.challenge : null,
         };
+        L.perks = L.challenge === 'pure' ? {} : { ...(opts.perks || {}) };
+        if (L.challenge === 'rags') opts = { ...opts, home: 'modest' };
         addPerson(L, { name: 'お母さん', rel: 'parent', bond: 75, age: momAge + 6 });
         addPerson(L, { name: 'お父さん', rel: 'parent', bond: 65, age: dadAge + 6 });
         // 生まれ: 家の暮らし向き・性格・きょうだい
@@ -100,6 +139,8 @@ const Life = (() => {
         for (const [k, v] of Object.entries({ ...HOMES[home].stats })) L.stats[k] = clamp(L.stats[k] + v);
         for (const [k, v] of Object.entries({ ...(TRAITS[trait].stats || {}) })) L.stats[k] = clamp(L.stats[k] + v);
         for (const [k, v] of Object.entries(opts.bonus || {})) L.stats[k] = clamp(L.stats[k] + v);
+        if (perk(L, 'body1')) L.stats.hp = clamp(L.stats.hp + 6);
+        if (L.challenge === 'frail') L.stats.hp = clamp(L.stats.hp - 20);
         const r = Math.random();
         let sib = null;
         if (r < 0.3) sib = addPerson(L, { name: pick(['お兄ちゃん', 'お姉ちゃん']), rel: 'sibling', bond: 55, age: 6 + randInt(2, 5) });
@@ -149,11 +190,10 @@ const Life = (() => {
         return '仕事を探している';
     }
     function points(L) {
-        if (L.age < 13) return 4;
-        if (L.age < 23) return 5;
-        if (L.age < 65) return 6;
-        if (L.age < 75) return 5;
-        return 4;
+        let n = L.age < 13 ? 4 : L.age < 23 ? 5 : L.age < 65 ? 6 : L.age < 75 ? 5 : 4;
+        if (perk(L, 'time1') && L.age >= 13 && L.age < 65) n++;
+        if (L.challenge === 'busy') n--;
+        return n;
     }
     function acts(L) {
         if (L.age < 13) return ['study', 'play', 'social', 'rest'];
@@ -179,23 +219,27 @@ const Life = (() => {
     const used = (L) => Object.values(L.alloc).reduce((a, b) => a + b, 0);
 
     // ---- 1 年を過ごす ----
+    const PAY = 0.85;
+    const DECAY = { int: 0.8, charm: 0.4, charmOld: 0.8, skill: 1.5 };
+    const childCost = (L) => L.challenge === 'bigfamily' ? 100 : 50;
     function applyYear(L) {
         const before = { ...L.stats, money: L.money };
         const a = L.alloc, child = L.age < 13, T = traitOf(L);
         const n = (k) => a[k] || 0;
+        const studyRate = (T.study || 1) * (perk(L, 'mind1') ? 1.1 : 1);
 
-        add(L, 'int', n('study') * (child ? 3 : 2.6) * (T.study || 1));
+        add(L, 'int', n('study') * (child ? 3 : 2.6) * studyRate);
         add(L, 'heart', -n('study') * (child ? 0.3 : 0.6));
         add(L, 'heart', n('play') * (child ? 3 : 2.4));
         add(L, 'hp', n('play') * (child ? 1 : 0.3));
         add(L, 'charm', n('play') * 0.6);
         if (!child && L.age >= 18) add(L, 'money', -n('play') * 15);
-        add(L, 'hp', n('rest') * 2.6);
+        add(L, 'hp', n('rest') * 2.6 * (perk(L, 'body2') ? 1.25 : 1));
         add(L, 'heart', n('rest') * 1);
         add(L, 'money', n('parttime') * (L.flags.student ? 25 : 45));
         add(L, 'skill', n('parttime') * 1);
         add(L, 'hp', -n('parttime') * 0.6);
-        add(L, 'int', n('learn') * 2 * (T.study || 1));
+        add(L, 'int', n('learn') * 2 * studyRate);
         add(L, 'skill', n('learn') * 1);
         add(L, 'heart', n('hobby') * 3);
         add(L, 'charm', n('hobby') * 0.5);
@@ -204,11 +248,11 @@ const Life = (() => {
 
         if (L.job) {
             const job = JOBS[L.job.id] || JOBS.office, w = n('work');
-            add(L, 'skill', w * (job.growth || 2.4) * (T.work || 1));
+            add(L, 'skill', w * (job.growth || 2.4) * (T.work || 1) * (perk(L, 'work1') ? 1.1 : 1));
             if (L.job.id === 'research') add(L, 'int', w * 1);
             add(L, 'hp', -w * 1.2);
             add(L, 'heart', -w * (job.mood ?? 0.6));
-            let pay = w * job.rate * (0.55 + L.stats.skill / 130) * (1 + Math.min(0.6, L.job.bonus || 0));
+            let pay = w * job.rate * PAY * (0.55 + L.stats.skill / 130) * (1 + Math.min(0.6, L.job.bonus || 0)) * (perk(L, 'work2') ? 1.1 : 1);
             if (L.job.id === 'artist') pay *= rand(0.4, 1.8) * (1 + L.stats.skill / 60);
             if (L.job.id === 'founder') pay *= rand(0.2, 2.0) * (1 + L.stats.skill / 70);
             add(L, 'money', pay);
@@ -220,12 +264,13 @@ const Life = (() => {
         // 人づきあい: 大切にする人に多く、ほかの友だちに少し
         const fr = living(L).filter(p => !['parent', 'sibling', 'child', 'grandchild'].includes(p.rel));
         const focus = living(L).find(p => p.id === L.focus);
-        fr.forEach(p => bond(p, n('social') * (p === focus ? 0 : 2) - (p.rel === 'friend' ? 3 : 2)));
+        const fade = perk(L, 'bond2') ? 0.5 : 1;
+        fr.forEach(p => bond(p, n('social') * (p === focus ? 0 : 2) - (p.rel === 'friend' ? 3 : 2) * fade));
         if (focus) bond(focus, n('social') * (T.social || 7));
         living(L).filter(p => ['parent', 'sibling', 'child', 'grandchild', 'spouse', 'partner'].includes(p.rel))
-            .forEach(p => bond(p, n('family') * 4 + (L.age < 18 && (p.rel === 'parent' || p.rel === 'sibling') ? 1 : -1)));
+            .forEach(p => bond(p, n('family') * 4 + (L.age < 18 && (p.rel === 'parent' || p.rel === 'sibling') ? 1 : -fade)));
         for (let i = 0; i < n('social'); i++) {
-            if (friends(L).length < 7 && chance(T.meet || 0.16)) meet(L);
+            if (friends(L).length < 7 && chance((T.meet || 0.16) * (perk(L, 'bond1') ? 1.4 : 1))) meet(L);
         }
 
         // 年齢による変化
@@ -234,6 +279,12 @@ const Life = (() => {
         else if (L.age >= 60) add(L, 'hp', -1.6);
         else if (L.age >= 40) add(L, 'hp', -0.8);
         add(L, 'heart', ((T.heartBase || 55) - L.stats.heart) * 0.06);
+        // 使わない力は衰える
+        if (L.age >= 25) {
+            add(L, 'int', -DECAY.int * (perk(L, 'mind2') ? 0.5 : 1));
+            add(L, 'charm', -(L.age >= 40 ? DECAY.charmOld : DECAY.charm));
+        }
+        if (!L.flags.student && !L.flags.retired && L.age >= 18 && !n('work')) add(L, 'skill', -DECAY.skill);
         const busy = n('study') + n('work') + n('parttime');
         if (busy >= 4 && n('rest') === 0 && L.age >= 13) {
             add(L, 'hp', -3); add(L, 'heart', -3);
@@ -242,14 +293,18 @@ const Life = (() => {
 
         // お金: 暮らしにかかる分と、退職後の年金
         if (L.age >= 18 && !L.flags.student) {
-            const cost = (L.flags.retired ? 140 : 160) + children(L).filter(c => c.age < 22).length * 50 + (L.pet ? 10 : 0) - (L.flags.house ? 30 : 0);
+            let cost = (L.flags.retired ? 140 : 160) + children(L).filter(c => c.age < 22).length * childCost(L) + (L.pet ? 10 : 0) - (L.flags.house ? 30 : 0);
+            if (L.challenge === 'rags') cost *= 1.2;
+            // 体が弱ると、病院にかかるお金がかさむ
+            if (L.stats.hp < 40) cost += (40 - L.stats.hp) * 2;
             // お金に困っている年は、暮らしを切りつめる
             add(L, 'money', -cost * (L.money < 0 ? 0.75 : 1));
             if (L.flags.retired) add(L, 'money', 140 + Math.min(80, L.stats.skill));
         } else {
             add(L, 'money', L.age < 13 ? 1 : 3);
         }
-        if (L.money < 0) { add(L, 'heart', -5); log(L, 'お金のやりくりに苦しんだ。'); }
+        if (L.money < 0) { add(L, 'heart', -6); add(L, 'hp', -1); log(L, 'お金のやりくりに苦しんだ。'); }
+        if (L.age === 17 && perk(L, 'work3')) { add(L, 'money', 200); log(L, '家族から、これからのためにと 200万円 を渡された。'); }
 
         // 人の年齢
         L.people.forEach(p => { if (p.alive) p.age++; });
@@ -263,6 +318,20 @@ const Life = (() => {
         return delta;
     }
 
+    // 今の割り振りで 1 年過ごしたときの見通し（運の要素は真ん中の値）
+    function forecast(L) {
+        const C = structuredClone(L);
+        det = true;
+        let delta;
+        try { delta = applyYear(C); } finally { det = false; }
+        const warn = [];
+        if (C.yearLog.some(t => t.includes('休む間もなく'))) warn.push('休みがないと、体力と心が大きく削られる');
+        if (C.money < 0) warn.push('お金が足りなくなる。心と体力が削られる');
+        if (C.stats.hp < 40 && C.age >= 18) warn.push('体力が低いと、病院にかかるお金がかさむ');
+        if (C.stats.hp < 15) warn.push('体力が低く、命にかかわる');
+        return { delta, warn };
+    }
+
     function meet(L) {
         const where = L.age < 13 ? 'クラス' : L.flags.student ? '学校' : L.flags.retired ? '近所' : L.job ? '職場' : 'アルバイト先';
         const p = addPerson(L, { name: pickFriendName(L), rel: 'friend', bond: 30, age: L.age + randInt(-3, 3) });
@@ -274,7 +343,7 @@ const Life = (() => {
         const hp = L.stats.hp;
         if (hp <= 0) return '病に倒れ、静かに息を引き取った';
         let p = 0;
-        if (L.age >= 60) p = Math.pow(L.age - 58, 2) / 3600 * (1.7 - hp / 100);
+        if (L.age >= 60) p = Math.pow(L.age - 58, 2) / 3600 * (1.7 - hp / 100) * (perk(L, 'body3') ? 0.8 : 1);
         else if (hp < 12) p = 0.08;
         if (L.age >= 110) p = 1;
         if (chance(p)) return L.age >= 85 ? '大切な人たちに見守られ、おだやかに旅立った' : L.age >= 60 ? '病気で静かに旅立った' : '病気で早すぎる旅立ちとなった';
@@ -304,9 +373,9 @@ const Life = (() => {
             text: L => `知力は ${Math.round(L.stats.int)}。どの高校を受けよう。`,
             choices: [
                 {
-                    label: '難しい進学校に挑む', effect: L => {
+                    label: '難しい進学校に挑む', odds: L => oddsOf(L.stats.int + examBonus(L), 0, 30, 70), effect: L => {
                         L.flags.school = '高校生';
-                        if (L.stats.int + rand(0, 30) >= 70) { L.flags.topHigh = true; add(L, 'int', 5); add(L, 'heart', 6); mile(L, 15, '進学校に合格した'); return '合格した。掲示板の前で思わず声が出た。'; }
+                        if (L.stats.int + examBonus(L) + rand(0, 30) >= 70) { L.flags.topHigh = true; add(L, 'int', 5); add(L, 'heart', 6); mile(L, 15, '進学校に合格した'); return '合格した。掲示板の前で思わず声が出た。'; }
                         add(L, 'heart', -8); mile(L, 15, '地元の高校に進んだ'); return '届かなかった。悔しさを胸に、地元の高校へ進む。';
                     }
                 },
@@ -318,7 +387,7 @@ const Life = (() => {
             id: 'after_high', fixed: true, when: L => L.age === 18, title: '高校卒業後の道',
             text: L => '高校を卒業する。この先、どの道を歩もう。',
             choices: [
-                { label: '大学を受ける', effect: L => uniExam(L, 0) },
+                { label: '大学を受ける', odds: L => uniOdds(L, 0), effect: L => uniExam(L, 0) },
                 { label: '海外の大学に留学する', enabled: L => L.stats.int >= 70 && ((L.origin && L.origin.home === 'rich') || L.money >= 300), need: '知力 70 と、ゆとりのある家かお金 300万円 から', effect: L => { if (!(L.origin && L.origin.home === 'rich')) add(L, 'money', -300); L.flags.school = '大学生'; L.flags.gradAge = L.age + 4; L.flags.abroad = true; add(L, 'charm', 6); add(L, 'int', 4); add(L, 'heart', 6); mile(L, L.age, '海外の大学に留学した'); return '言葉も文化もちがう国で、新しい暮らしがはじまった。'; } },
                 { label: '専門学校で技を学ぶ', effect: L => { L.flags.school = '専門学校生'; L.flags.gradAge = 20; L.flags.vocational = true; add(L, 'skill', 6); mile(L, 18, '専門学校に入学した'); return '手を動かして学ぶ毎日がはじまった。'; } },
                 { label: '就職して働く', effect: L => { L.flags.student = false; setJob(L, 'office'); mile(L, 18, '会社に就職した'); return '社会人になった。初めての給料で家族にごはんをごちそうした。'; } },
@@ -329,7 +398,7 @@ const Life = (() => {
             id: 'ronin', fixed: true, when: L => L.flags.ronin && L.age === L.flags.ronin, title: 'もう一度、春',
             text: L => '一年間、受験のために勉強を続けてきた。もう一度挑戦する?',
             choices: [
-                { label: 'もう一度受ける', effect: L => uniExam(L, 15) },
+                { label: 'もう一度受ける', odds: L => uniOdds(L, 15), effect: L => uniExam(L, 15) },
                 { label: '働きはじめる', effect: L => { L.flags.student = false; L.flags.ronin = 0; setJob(L, 'office'); mile(L, L.age, '会社に就職した'); return '別の道で生きていくことに決めた。'; } },
             ],
         },
@@ -383,17 +452,17 @@ const Life = (() => {
             when: L => L.age >= 15 && L.age <= 50 && !partner(L) && friends(L).some(p => p.romance && p.bond >= 55) && !(L.flags.confessYear && L.age - L.flags.confessYear < 3),
             text: L => `${crush(L).name}のことが、気がつくといつも頭にある。`,
             choices: [
-                { label: '想いを伝える', effect: L => { L.flags.confessYear = L.age; return tryConfess(L, crush(L), 0); } },
-                { label: '手紙に想いをこめる', enabled: L => L.stats.int >= 50, need: '知力 50 から', effect: L => { L.flags.confessYear = L.age; return tryConfess(L, crush(L), 8); } },
+                { label: '想いを伝える', odds: L => confessOdds(L, crush(L), 0), effect: L => { L.flags.confessYear = L.age; return tryConfess(L, crush(L), 0); } },
+                { label: '手紙に想いをこめる', odds: L => confessOdds(L, crush(L), 8), enabled: L => L.stats.int >= 50, need: '知力 50 から', effect: L => { L.flags.confessYear = L.age; return tryConfess(L, crush(L), 8); } },
                 { label: '今のままでいる', effect: L => { const p = crush(L); p.romance = false; L.flags.confessYear = L.age; return `${p.name}とは、このままの関係を大切にすることにした。`; } },
             ],
         },
         {
             id: 'propose', fixed: true, repeat: true, title: '結婚',
-            when: L => { const p = partner(L); return p && p.rel === 'partner' && L.age >= 22 && L.age - p.since >= 2 && p.bond >= 72 && !(L.flags.proposeYear && L.age - L.flags.proposeYear < 2); },
+            when: L => { const p = partner(L); return L.challenge !== 'alone' && p && p.rel === 'partner' && L.age >= 22 && L.age - p.since >= 2 && p.bond >= 72 && !(L.flags.proposeYear && L.age - L.flags.proposeYear < 2); },
             text: L => `${partner(L).name}と付き合って ${L.age - partner(L).since} 年。これからのことを考える。`,
             choices: [
-                { label: '結婚を申し込む', effect: L => tryPropose(L) },
+                { label: '結婚を申し込む', odds: L => proposeOdds(L), effect: L => tryPropose(L) },
                 { label: 'まだ先でいい', effect: L => { L.flags.proposeYear = L.age; return 'もう少しこのままの時間を楽しむことにした。'; } },
             ],
         },
@@ -478,8 +547,8 @@ const Life = (() => {
             id: 'relay', title: '体育祭', when: L => L.age >= 13 && L.age <= 17,
             text: L => 'クラス対抗リレーのアンカーを頼まれた。',
             choices: [
-                { label: '引き受ける', effect: L => { if (L.stats.hp + rand(-20, 20) >= 60) { add(L, 'charm', 6); add(L, 'heart', 6); return '最後の直線で一人抜いた。クラスのみんなにもみくちゃにされた。'; } add(L, 'heart', -4); add(L, 'charm', 2); return '抜かれてしまった。それでも、みんなが肩をたたいてくれた。'; } },
-                { label: '朝練をしてから挑む', enabled: L => L.origin && L.origin.trait === 'hard', need: 'がんばり屋だと選べる', effect: L => { add(L, 'hp', 3); if (L.stats.hp + rand(-5, 25) >= 60) { add(L, 'charm', 7); add(L, 'heart', 7); return '毎朝走りこんだ成果が出た。ゴールテープを一番で切った。'; } add(L, 'heart', -2); return '惜しくも抜かれた。それでも、やりきった気持ちが残った。'; } },
+                { label: '引き受ける', odds: L => oddsOf(L.stats.hp, -20, 20, 60), effect: L => { if (L.stats.hp + rand(-20, 20) >= 60) { add(L, 'charm', 6); add(L, 'heart', 6); return '最後の直線で一人抜いた。クラスのみんなにもみくちゃにされた。'; } add(L, 'heart', -4); add(L, 'charm', 2); return '抜かれてしまった。それでも、みんなが肩をたたいてくれた。'; } },
+                { label: '朝練をしてから挑む', odds: L => oddsOf(L.stats.hp + 3, -5, 25, 60), enabled: L => L.origin && L.origin.trait === 'hard', need: 'がんばり屋だと選べる', effect: L => { add(L, 'hp', 3); if (L.stats.hp + rand(-5, 25) >= 60) { add(L, 'charm', 7); add(L, 'heart', 7); return '毎朝走りこんだ成果が出た。ゴールテープを一番で切った。'; } add(L, 'heart', -2); return '惜しくも抜かれた。それでも、やりきった気持ちが残った。'; } },
                 { label: '足の速い子に任せる', effect: L => { add(L, 'heart', 1); return '応援席から声をからして応援した。'; } },
             ],
         },
@@ -501,7 +570,7 @@ const Life = (() => {
             id: 'license', title: '資格の勉強', when: L => L.age >= 19 && L.age <= 40 && !L.flags.student,
             text: L => '仕事に役立つ資格を取ろうか迷っている。',
             choices: [
-                { label: '挑戦する', effect: L => { add(L, 'money', -10); if (L.stats.int + rand(0, 40) >= 65) { add(L, 'skill', 8); add(L, 'heart', 5); mile(L, L.age, '資格を取った'); return '合格した。夜に机に向かった日々が報われた。'; } add(L, 'int', 3); add(L, 'heart', -4); return '一点届かず不合格だった。勉強したことは無駄にならない、と思うことにした。'; } },
+                { label: '挑戦する', odds: L => oddsOf(L.stats.int + examBonus(L), 0, 40, 65), effect: L => { add(L, 'money', -10); if (L.stats.int + examBonus(L) + rand(0, 40) >= 65) { add(L, 'skill', 8); add(L, 'heart', 5); mile(L, L.age, '資格を取った'); return '合格した。夜に机に向かった日々が報われた。'; } add(L, 'int', 3); add(L, 'heart', -4); return '一点届かず不合格だった。勉強したことは無駄にならない、と思うことにした。'; } },
                 { label: '今はやめておく', effect: L => { return 'もう少し落ち着いてから考えることにした。'; } },
             ],
         },
@@ -509,7 +578,7 @@ const Life = (() => {
             id: 'big_task', repeat: true, cool: 7, title: '大きな仕事', when: L => L.job && L.age >= 24 && L.age <= 58,
             text: L => '大事な仕事の責任者を任されそうだ。',
             choices: [
-                { label: '引き受ける', effect: L => { add(L, 'skill', 6); add(L, 'hp', -6); add(L, 'money', 60); if (chance(0.6)) { add(L, 'heart', 6); return 'やりきった。打ち上げでみんなと乾杯した。'; } add(L, 'heart', -6); return '思うようにいかず、苦い結果に終わった。それでも学んだことは多い。'; } },
+                { label: '引き受ける', odds: () => 0.6, effect: L => { add(L, 'skill', 6); add(L, 'hp', -6); add(L, 'money', 60); if (chance(0.6)) { add(L, 'heart', 6); return 'やりきった。打ち上げでみんなと乾杯した。'; } add(L, 'heart', -6); return '思うようにいかず、苦い結果に終わった。それでも学んだことは多い。'; } },
                 { label: '仲間に任せて支える', enabled: L => L.stats.charm >= 60, need: '魅力 60 から', effect: L => { add(L, 'skill', 4); add(L, 'heart', 5); add(L, 'money', 40); return '若い仲間に前に立ってもらい、後ろから支えた。チームがひとまわり大きくなった。'; } },
                 { label: '今回は断る', effect: L => { add(L, 'heart', 2); return '自分のペースを守ることにした。'; } },
             ],
@@ -664,8 +733,8 @@ const Life = (() => {
             id: 'invest', repeat: true, cool: 6, weight: 0.4, title: 'お金の使い道', when: L => L.age >= 25 && L.money >= 300,
             text: L => 'たまったお金を、増やしてみようかと考えた。',
             choices: [
-                { label: '思いきって投資する', effect: L => { const v = Math.round(L.money * 0.3); if (chance(0.55)) { add(L, 'money', v); add(L, 'heart', 4); return `うまくいって ${v}万円 増えた。`; } add(L, 'money', -v); add(L, 'heart', -6); return `相場が崩れ、${v}万円 減ってしまった。`; } },
-                { label: 'よく調べてから投資する', enabled: L => L.stats.int >= 70, need: '知力 70 から', effect: L => { const v = Math.round(L.money * 0.2); if (chance(0.8)) { add(L, 'money', v); add(L, 'heart', 3); return `しっかり調べたかいがあって、${v}万円 増えた。`; } add(L, 'money', -Math.round(v / 2)); return `読みが外れ、${Math.round(v / 2)}万円 減った。傷は浅くすんだ。`; } },
+                { label: '思いきって投資する', odds: () => 0.55, effect: L => { const v = Math.round(L.money * 0.3); if (chance(0.55)) { add(L, 'money', v); add(L, 'heart', 4); return `うまくいって ${v}万円 増えた。`; } add(L, 'money', -v); add(L, 'heart', -6); return `相場が崩れ、${v}万円 減ってしまった。`; } },
+                { label: 'よく調べてから投資する', odds: () => 0.8, enabled: L => L.stats.int >= 70, need: '知力 70 から', effect: L => { const v = Math.round(L.money * 0.2); if (chance(0.8)) { add(L, 'money', v); add(L, 'heart', 3); return `しっかり調べたかいがあって、${v}万円 増えた。`; } add(L, 'money', -Math.round(v / 2)); return `読みが外れ、${Math.round(v / 2)}万円 減った。傷は浅くすんだ。`; } },
                 { label: 'こつこつ貯める', effect: L => { add(L, 'heart', 1); return '堅実がいちばん、と思うことにした。'; } },
             ],
         },
@@ -690,8 +759,13 @@ const Life = (() => {
         mile(L, L.age, job.done); add(L, 'heart', 5);
         return job.done + '。新しい毎日がはじまる。';
     }
+    const examBonus = (L) => perk(L, 'mind3') ? 8 : 0;
+    const loveBonus = (L) => perk(L, 'bond3') ? 8 : 0;
+    const confessOdds = (L, p, bonus) => oddsOf((p.bond + L.stats.charm) / 2 + bonus + loveBonus(L), -15, 20, 52);
+    const proposeOdds = (L) => { const p = partner(L); return oddsOf((p.bond + L.stats.charm) / 2 + loveBonus(L), -10, 25, 50); };
+    const uniOdds = (L, bonus) => oddsOf(L.stats.int + (L.flags.topHigh ? 10 : 0) + bonus + examBonus(L), 0, 30, 78);
     function tryConfess(L, p, bonus) {
-        if ((p.bond + L.stats.charm) / 2 + bonus + rand(-15, 20) >= 52) {
+        if ((p.bond + L.stats.charm) / 2 + bonus + loveBonus(L) + rand(-15, 20) >= 52) {
             p.rel = 'partner'; p.since = L.age; bond(p, 10); add(L, 'heart', 12);
             mile(L, L.age, `${p.name}と付き合いはじめた`);
             return `${p.name}は少し驚いて、それから笑ってうなずいた。`;
@@ -701,7 +775,7 @@ const Life = (() => {
     }
     function tryPropose(L) {
         const p = partner(L); L.flags.proposeYear = L.age;
-        if ((p.bond + L.stats.charm) / 2 + rand(-10, 25) >= 50) {
+        if ((p.bond + L.stats.charm) / 2 + loveBonus(L) + rand(-10, 25) >= 50) {
             p.rel = 'spouse'; add(L, 'heart', 15); mile(L, L.age, `${p.name}と結婚した`);
             return `${p.name}は涙ぐみながら「はい」と言った。`;
         }
@@ -711,7 +785,7 @@ const Life = (() => {
     function moveTown(L) { add(L, 'money', -40); add(L, 'charm', 4); friends(L).filter(p => p.bond < 50).forEach(p => { p.gone = true; if (L.focus === p.id) L.focus = null; }); meet(L); }
     function retire(L) { L.job = null; L.flags.retired = true; add(L, 'heart', 6); mile(L, L.age, '仕事を退職した'); return '長い間おつかれさまでした。職場の仲間が花束をくれた。'; }
     function uniExam(L, bonus) {
-        if (L.stats.int + (L.flags.topHigh ? 10 : 0) + bonus + rand(0, 30) >= 78) {
+        if (L.stats.int + (L.flags.topHigh ? 10 : 0) + bonus + examBonus(L) + rand(0, 30) >= 78) {
             L.flags.school = '大学生'; L.flags.gradAge = L.age + 4; L.flags.ronin = 0;
             add(L, 'heart', 8); mile(L, L.age, '大学に入学した');
             return '合格した。新しい街での一人暮らしがはじまる。';
@@ -736,15 +810,15 @@ const Life = (() => {
             when: L => L.age >= 15 && L.age <= 60 && !partner(L) && friends(L).some(p => p.romance && p.bond >= 35),
             text: L => `${crush(L).name}に、気持ちを伝えようか。きずなは ${Math.round(crush(L).bond)}。`,
             choices: [
-                { label: '伝える', effect: L => { L.flags.confessYear = L.age; return tryConfess(L, crush(L), 0); } },
+                { label: '伝える', odds: L => confessOdds(L, crush(L), 0), effect: L => { L.flags.confessYear = L.age; return tryConfess(L, crush(L), 0); } },
                 CANCEL,
             ],
         },
         {
             id: 'a_propose', label: '結婚を申し込む', title: '結婚を申し込む',
-            when: L => { const p = partner(L); return p && p.rel === 'partner' && L.age >= 20; },
+            when: L => { const p = partner(L); return L.challenge !== 'alone' && p && p.rel === 'partner' && L.age >= 20; },
             text: L => `${partner(L).name}に、結婚を申し込もうか。きずなは ${Math.round(partner(L).bond)}。`,
-            choices: [{ label: '申し込む', effect: L => tryPropose(L) }, CANCEL],
+            choices: [{ label: '申し込む', odds: L => proposeOdds(L), effect: L => tryPropose(L) }, CANCEL],
         },
         {
             id: 'a_breakup', label: '別れを告げる', title: '別れを告げる',
@@ -758,7 +832,7 @@ const Life = (() => {
         {
             id: 'a_baby', label: '子どもを迎える', title: '子どもを迎える',
             when: L => { const s = partner(L); return s && s.rel === 'spouse' && L.age >= 22 && L.age <= 45 && children(L).length < 4; },
-            text: L => `${partner(L).name}と、家族を増やすことを話し合う。子ども 1 人で、毎年 50万円 ほどかかる。`,
+            text: L => `${partner(L).name}と、家族を増やすことを話し合う。子ども 1 人で、毎年 ${childCost(L)}万円 ほどかかる。`,
             choices: [{ label: '迎える', effect: L => newChild(L) }, CANCEL],
         },
         {
@@ -922,7 +996,7 @@ const Life = (() => {
     }
 
     return {
-        STAT_LABELS, ACTS, JOBS, NAMES, HOMES, TRAITS, TITLES, ACTIONS, actionsFor, choicesOf, eventName, titleIds, newLife, stage, points, acts, fixAlloc, used, applyYear, checkDeath,
+        STAT_LABELS, ACTS, JOBS, NAMES, HOMES, TRAITS, TITLES, ACTIONS, PERKS, CHALLENGES, forecast, actionLimit, challengeOf, challengeDone, actionsFor, choicesOf, eventName, titleIds, newLife, stage, points, acts, fixAlloc, used, applyYear, checkDeath,
         pickEvent, findEvent, titles, trackPeak, living, partner, relLabel, pick, EVENTS,
     };
 })();
