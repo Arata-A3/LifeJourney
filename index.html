@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>LifeJourney</title>
+<meta name="description" content="時間の使い方と人とのつながりで人生が変わっていく、ブラウザで遊ぶ人生シミュレーションゲーム。">
+<meta name="theme-color" content="#141b33">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LifeJourney">
+<meta property="og:title" content="LifeJourney">
+<meta property="og:description" content="時間の使い方と人とのつながりで人生が変わっていく、ブラウザで遊ぶ人生シミュレーションゲーム。">
+<meta property="og:url" content="https://arata-a3.github.io/LifeJourney/">
+<meta property="og:image" content="https://arata-a3.github.io/LifeJourney/og-image.png">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary">
+<script>try { const a = (JSON.parse(localStorage.getItem('lifejourney_save') || '{}').settings || {}).appearance; if (a === 'light' || a === 'dark') document.documentElement.dataset.theme = a; else if (a !== 'auto') document.documentElement.dataset.theme = 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
+<link rel="stylesheet" href="css/style.css?v=0.1">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand">LifeJourney</div>
+    <button type="button" class="icon-btn" id="btn-settings" aria-label="設定"><span data-icon="gear"></span></button>
+  </header>
+
+  <!-- はじめの画面 -->
+  <main id="screen-title" class="screen" hidden>
+    <section class="hero">
+      <svg class="hero-line" viewBox="0 0 320 60" aria-hidden="true">
+        <path d="M10 40 C 80 10, 140 55, 200 28 S 290 18, 310 30" fill="none" stroke="var(--line)" stroke-width="2"/>
+        <circle cx="10" cy="40" r="4" fill="var(--accent)"/><circle cx="92" cy="26" r="4" fill="var(--accent)"/><circle cx="200" cy="28" r="6" fill="var(--accent)"/>
+        <circle cx="262" cy="22" r="3" fill="var(--muted)"/><circle cx="310" cy="30" r="3" fill="var(--muted)"/>
+      </svg>
+      <h1>LifeJourney</h1>
+      <p class="lead">時間の使い方と、人とのつながり。<br>その積み重ねが、ひとつの人生になる。</p>
+    </section>
+    <section class="card">
+      <label class="sub" for="name-input">名前</label>
+      <div class="name-row">
+        <input id="name-input" maxlength="10" autocomplete="off">
+        <button type="button" class="icon-btn" id="btn-reroll" aria-label="ほかの名前にする"><span data-icon="dice"></span></button>
+      </div>
+      <button type="button" class="btn-main" id="btn-born">生まれる</button>
+      <button type="button" class="btn-sub" id="btn-continue" hidden>続きから歩む</button>
+    </section>
+    <section class="card" id="history-card" hidden>
+      <div class="sub">これまでの人生</div>
+      <ul id="history-list" class="history"></ul>
+    </section>
+  </main>
+
+  <!-- 人生の画面 -->
+  <main id="screen-life" class="screen" hidden>
+    <section class="head">
+      <div class="age"><span id="age-num">6</span><small>歳</small><span class="stage" id="stage"></span></div>
+      <div class="who" id="who"></div>
+    </section>
+    <div class="timeline" id="timeline"></div>
+    <section class="card">
+      <div class="stats" id="stats"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><span class="sub">この一年の時間</span><span class="badge" id="left"></span></div>
+      <div id="alloc" class="alloc-list"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><span class="sub">身近な人</span></div>
+      <div id="people" class="people"></div>
+      <p class="hint">押して選んだ人に、人づきあいの時間が多く向かいます。</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><span class="sub">最近の出来事</span></div>
+      <div id="recent" class="recent"></div>
+    </section>
+    <div class="spacer"></div>
+    <div class="go-bar"><button type="button" class="btn-main" id="btn-year">この一年を過ごす</button></div>
+  </main>
+
+  <!-- 人生の終わり -->
+  <main id="screen-end" class="screen" hidden>
+    <section class="head end-head">
+      <div class="sub" id="end-name"></div>
+      <div class="age"><span id="end-age"></span><small>歳</small></div>
+      <p class="lead" id="end-cause"></p>
+      <div class="titles" id="end-titles"></div>
+    </section>
+    <section class="card">
+      <div class="sub">歩んだ道</div>
+      <ol class="road" id="end-road"></ol>
+    </section>
+    <section class="card">
+      <div class="sub">最後に一緒にいた人</div>
+      <div id="end-people" class="people"></div>
+    </section>
+    <button type="button" class="btn-main" id="btn-again">もう一度生きる</button>
+    <div class="spacer"></div>
+  </main>
+
+  <footer class="foot"><span id="version" class="version"></span></footer>
+</div>
+
+<!-- 出来事 -->
+<dialog id="event-dialog" class="dlg">
+  <div class="dlg-age" id="ev-age"></div>
+  <h2 id="ev-title"></h2>
+  <p id="ev-text"></p>
+  <div id="ev-choices" class="choices"></div>
+</dialog>
+
+<!-- 設定 -->
+<dialog id="settings-dialog" class="dlg">
+  <div class="dlg-headrow"><h2>設定</h2><button type="button" class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
+  <div class="sub">明るさ</div>
+  <div class="seg" id="appearance">
+    <button type="button" data-v="dark">夜</button>
+    <button type="button" data-v="light">朝</button>
+    <button type="button" data-v="auto">端末に合わせる</button>
+  </div>
+  <div class="sub">今の人生</div>
+  <button type="button" class="btn-sub danger" id="btn-giveup">この人生を終えて、はじめからにする</button>
+  <div class="sub">記録</div>
+  <button type="button" class="btn-sub danger" id="btn-wipe">すべての記録を消す</button>
+</dialog>
+
+<div id="toast" class="toast" popover="manual"></div>
+
+<script src="js/version-history.js?v=0.1"></script>
+<script src="js/life.js?v=0.1"></script>
+<script src="js/app.js?v=0.1"></script>
+</body>
+</html>
