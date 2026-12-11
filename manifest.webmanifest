@@ -1,7 +1,7 @@
 {
   "name": "LifeJourney",
   "short_name": "LifeJourney",
-  "description": "時間の使い方と人とのつながりで人生が変わっていく、人生シミュレーションゲーム。",
+  "description": "時間の使い方と人とのつながりで人生が変わっていく、ブラウザで遊ぶ人生シミュレーションゲーム。",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
