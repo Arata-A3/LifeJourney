@@ -41,9 +41,18 @@ function allocate(L, policy) {
 function runLife(policy) {
     const L = Life.newLife();
     Life.trackPeak(L);
-    const evCount = {}, repeats = {};
+    const evCount = {};
     while (!L.ended) {
         allocate(L, policy);
+        // 2 割の年は、自分から動く行動をランダムに 1 つ行う
+        if (Math.random() < 0.2) {
+            const acts = Life.actionsFor(L);
+            if (acts.length) {
+                const a = pick(acts); a.text(L);
+                const ok = Life.choicesOf(a, L).filter(c => c.label !== 'やめておく' && (!c.enabled || c.enabled(L)));
+                if (ok.length) { pick(ok).effect(L); actCount[a.id] = (actCount[a.id] || 0) + 1; Life.fixAlloc(L); allocate(L, policy); }
+            }
+        }
         Life.applyYear(L);
         const cause = Life.checkDeath(L);
         if (cause) { L.ended = true; L.cause = cause; break; }
@@ -51,7 +60,7 @@ function runLife(policy) {
         if (e) {
             L.done[e.id] = true;
             evCount[e.id] = (evCount[e.id] || 0) + 1;
-            if (e.choices) { e.text(L); const ok = e.choices.filter(c => !c.enabled || c.enabled(L)); pick(ok).effect(L); }
+            if (e.choices) { e.text(L); const ok = Life.choicesOf(e, L).filter(c => !c.enabled || c.enabled(L)); pick(ok).effect(L); }
             else e.run(L);
         }
         Life.fixAlloc(L);
@@ -60,6 +69,7 @@ function runLife(policy) {
     return { L, evCount, titles: Life.titles(L) };
 }
 
+const actCount = {};
 const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor((s.length - 1) * p)]; };
 const fmt = (a) => `中央 ${pct(a, 0.5)} / 10% ${pct(a, 0.1)} / 90% ${pct(a, 0.9)}`;
 
@@ -73,7 +83,7 @@ for (const policy of Object.keys(POLICIES)) {
         titles.forEach(t => { title[t] = (title[t] || 0) + 1; });
         for (const [k, v] of Object.entries(evCount)) { ev[k] = (ev[k] || 0) + v; eventYears += v; }
         yearsTotal += L.age - 6;
-        const j = L.milestones.filter(m => /就職|研究|職人|看護|表現|店/.test(m.text)).map(m => m.text).pop() || 'なし';
+        const j = L.jobsHad && L.jobsHad.length ? Life.JOBS[L.jobsHad[L.jobsHad.length - 1]].name : 'なし';
         jobs[j] = (jobs[j] || 0) + 1;
         married.push(L.people.some(p => p.rel === 'spouse') ? 1 : 0);
         kids.push(L.people.filter(p => p.rel === 'child').length);
@@ -87,3 +97,4 @@ for (const policy of Object.keys(POLICIES)) {
     console.log(`最後の仕事: ${share(jobs)}`);
     console.log(`出来事のある年 ${Math.round(eventYears / yearsTotal * 100)}%。1回の人生あたり: ` + Object.entries(ev).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${(v / N).toFixed(1)}`).join(', '));
 }
+console.log('行動の回数: ' + Object.entries(actCount).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(', '));

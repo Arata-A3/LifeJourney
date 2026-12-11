@@ -20,7 +20,7 @@
 <meta property="og:locale" content="ja_JP">
 <meta name="twitter:card" content="summary">
 <script>try { const a = (JSON.parse(localStorage.getItem('lifejourney_save') || '{}').settings || {}).appearance; if (a === 'light' || a === 'dark') document.documentElement.dataset.theme = a; else if (a !== 'auto') document.documentElement.dataset.theme = 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
-<link rel="stylesheet" href="css/style.css?v=0.2">
+<link rel="stylesheet" href="css/style.css?v=0.3">
 </head>
 <body>
 <div id="app">
@@ -46,8 +46,13 @@
         <input id="name-input" maxlength="10" autocomplete="off">
         <button type="button" class="icon-btn" id="btn-reroll" aria-label="ほかの名前にする"><span data-icon="dice"></span></button>
       </div>
+      <div class="birth-row">
+        <span class="sub">生まれ</span>
+        <button type="button" class="birth-btn" id="btn-birth"><span id="birth-summary">おまかせ</span><span class="badge" id="legacy-badge"></span></button>
+      </div>
       <button type="button" class="btn-main" id="btn-born">生まれる</button>
       <button type="button" class="btn-sub" id="btn-continue" hidden>続きから歩む</button>
+      <button type="button" class="btn-sub" id="btn-book"><span data-icon="book"></span> 図鑑</button>
     </section>
     <section class="card" id="history-card" hidden>
       <div class="sub">これまでの人生</div>
@@ -70,6 +75,11 @@
       <div id="alloc" class="alloc-list"></div>
     </section>
     <section class="card">
+      <div class="card-head"><span class="sub">自分から動く</span><span class="badge" id="act-left"></span></div>
+      <div id="actions" class="act-list"></div>
+      <p class="hint">1 年に 1 つ、自分で決めて行えます。</p>
+    </section>
+    <section class="card">
       <div class="card-head"><span class="sub">身近な人</span></div>
       <div id="people" class="people"></div>
       <p class="hint">押して選んだ人に、人づきあいの時間が多く向かいます。</p>
@@ -89,6 +99,7 @@
       <div class="age"><span id="end-age"></span><small>歳</small></div>
       <p class="lead" id="end-cause"></p>
       <div class="titles" id="end-titles"></div>
+      <p class="legacy" id="end-legacy"></p>
     </section>
     <section class="card">
       <div class="sub">歩んだ道</div>
@@ -113,6 +124,20 @@
   <div id="ev-choices" class="choices"></div>
 </dialog>
 
+<!-- 生まれを選ぶ -->
+<dialog id="birth-dialog" class="dlg dlg-tall">
+  <div class="dlg-headrow"><h2>生まれを選ぶ</h2><button type="button" class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
+  <p class="hint">これまでの人生で受け取った想いを使って、次の人生の生まれを選べます。家と性格は、一度その生まれで生きると選べるようになります。</p>
+  <div id="birth-groups"></div>
+  <div class="birth-foot"><span id="birth-cost"></span><button type="button" class="btn-main" id="btn-birth-ok">これで決める</button></div>
+</dialog>
+
+<!-- 図鑑 -->
+<dialog id="book-dialog" class="dlg dlg-tall">
+  <div class="dlg-headrow"><h2>図鑑</h2><button type="button" class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
+  <div id="book-body"></div>
+</dialog>
+
 <!-- 設定 -->
 <dialog id="settings-dialog" class="dlg">
   <div class="dlg-headrow"><h2>設定</h2><button type="button" class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
@@ -130,8 +155,8 @@
 
 <div id="toast" class="toast" popover="manual"></div>
 
-<script src="js/version-history.js?v=0.2"></script>
-<script src="js/life.js?v=0.2"></script>
-<script src="js/app.js?v=0.2"></script>
+<script src="js/version-history.js?v=0.3"></script>
+<script src="js/life.js?v=0.3"></script>
+<script src="js/app.js?v=0.3"></script>
 </body>
 </html>

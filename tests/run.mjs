@@ -124,6 +124,19 @@ try {
     check('13歳の部活などの選択が出た', sawDialog);
     await shot('04-life-18', true);
 
+    // 5b. 自分から動く: やめておくなら何も起きず、行えば今年はもう動けない
+    await ev(`window.__ljGuardMs = 0`);
+    check('自分から動く行動が並ぶ', await ev(`document.querySelectorAll('#actions button[data-aid]').length`) >= 2);
+    await click('#actions button[data-aid="a_lesson"]'); await sleep(150);
+    await ev(`[...document.querySelectorAll('#ev-choices .choice')].find(b => b.textContent === 'やめておく').click()`); await sleep(150);
+    check('やめておくと、まだ動ける', await ev(`game.life.actedAge !== game.life.age && !document.getElementById('event-dialog').open`));
+    await ev(`game.life.money = 500`);
+    await click('#actions button[data-aid="a_lesson"]'); await sleep(150);
+    await ev(`document.querySelector('#ev-choices .choice:not(:disabled)').click()`); await sleep(150);
+    await ev(`document.querySelector('#ev-choices .choice.primary').click()`); await sleep(150);
+    check('行うと、この一年はもう動けない', await ev(`game.life.actedAge === game.life.age && document.querySelector('#actions button[data-aid]').disabled`));
+    check('行った結果が出来事に残る', await ev(`document.querySelector('#recent div').textContent.includes('通いはじめた')`));
+
     // 6. 再読み込みしても続きから
     const ageBefore = await ev(`game.life.age`);
     await send('Page.reload'); await sleep(800);
@@ -138,11 +151,32 @@ try {
     check('人生の終わりの画面が出る', await ev(`!document.getElementById('screen-end').hidden`));
     check('歩んだ道が並ぶ', await ev(`document.querySelectorAll('#end-road li').length`) >= 5);
     check('記録に残る', await ev(`game.history.length`) === 1);
+    check('想いを受け取る', await ev(`game.legacy`) > 0 && await ev(`document.getElementById('end-legacy').textContent.includes('想い')`));
+    check('図鑑に記される', await ev(`Object.keys(game.book.events || {}).length`) > 3 && await ev(`Object.keys(game.book.titles || {}).length`) >= 1);
     await shot('05-end', true);
 
     // 8. もう一度生きる → はじめの画面に記録が出る
     await click('#btn-again');
     check('もう一度生きるで、はじめの画面', await ev(`!document.getElementById('screen-title').hidden && !document.getElementById('history-card').hidden`));
+
+    // 8b. 図鑑と、生まれを選ぶ
+    await click('#btn-book'); await sleep(150);
+    check('図鑑が開く', await ev(`document.getElementById('book-dialog').open && document.querySelectorAll('#book-body .book-sec').length === 5`));
+    await shot('06-book');
+    await ev(`document.getElementById('book-dialog').close()`);
+    const legacy = await ev(`game.legacy`), home = await ev(`game.life.origin.home`);
+    await click('#btn-birth'); await sleep(150);
+    await ev(`document.querySelector('#birth-groups button[data-g="bonus"][data-v="int"]').click()`);
+    await ev(`document.querySelector('#birth-groups button[data-g="home"][data-v="${home}"]').click()`);
+    check('一度生きた家だけ選べる', await ev(`document.querySelectorAll('#birth-groups button[data-g="home"]:disabled').length`) === 2);
+    await shot('07-birth');
+    await click('#btn-birth-ok'); await sleep(150);
+    check('選んだ生まれが出る', await ev(`document.getElementById('birth-summary').textContent.includes('知力')`));
+    await click('#btn-born'); await sleep(200);
+    await ev(`window.__ljGuardMs = 0`); await resolveDialogs();
+    check('選んだ生まれで生まれ、想いが減る', await ev(`game.life.origin.home`) === home && await ev(`game.legacy`) === legacy - 2 - ({ rich: 3, normal: 1, modest: 1 })[home]);
+    await click('#btn-settings'); await sleep(150);
+    await ev(`confirm = () => true; document.getElementById('btn-giveup').click()`); await sleep(150);
 
     // 9. 壊れた記録でも起動できる
     await open(`resetting = true; localStorage.setItem('lifejourney_save', '{壊れた')`);

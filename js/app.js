@@ -1,7 +1,7 @@
 // 画面の描画と操作、セーブ
 'use strict';
 
-const APP_VERSION = '0.2';
+const APP_VERSION = '0.3';
 const SAVE_KEY = 'lifejourney_save';
 const SAVE_VERSION = 1;
 const DIALOG_GUARD_MS = 400;
@@ -10,6 +10,7 @@ const ICON_PATHS = {
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
+    book: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 19v3H6.5"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
 };
 function icon(name) {
@@ -23,7 +24,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---- セーブ ----
-const DEFAULT_GAME = { saveVersion: SAVE_VERSION, lastVersion: '', settings: { appearance: 'dark' }, life: null, history: [] };
+// book: 図鑑（出会った出来事・称号・仕事・生まれ）。legacy: 次の人生に使える想い。birth: 選んでいる生まれ
+const DEFAULT_GAME = { saveVersion: SAVE_VERSION, lastVersion: '', settings: { appearance: 'dark' }, life: null, history: [], book: {}, legacy: 0, birth: {} };
 let game = structuredClone(DEFAULT_GAME);
 let resetting = false;
 let hadSave = false;
@@ -51,6 +53,9 @@ function loadGame() {
     game.history = Array.isArray(p.history) ? p.history : [];
     game.lastVersion = p.lastVersion || '';
     game.life = p.life && typeof p.life === 'object' && p.life.stats ? p.life : null;
+    game.book = p.book && typeof p.book === 'object' ? p.book : {};
+    game.legacy = Number.isFinite(p.legacy) ? p.legacy : 0;
+    game.birth = p.birth && typeof p.birth === 'object' ? p.birth : {};
     game.saveVersion = SAVE_VERSION;
 }
 setInterval(saveGame, 10000);
@@ -96,12 +101,75 @@ function formatMoney(m) {
     return `${sign}${m.toLocaleString()}万円`;
 }
 
+// ---- 図鑑 ----
+// 初めて出会ったものを図鑑に記す。今の人生で見つけた数も数える
+function note(kind, id) {
+    const b = game.book[kind] || (game.book[kind] = {});
+    if (b[id]) return;
+    b[id] = true;
+    if (game.life) game.life.finds = (game.life.finds || 0) + 1;
+}
+const has = (kind, id) => !!(game.book[kind] && game.book[kind][id]);
+function bookSection(title, items) {
+    const got = items.filter(x => x.got).length;
+    return `<div class="book-sec"><h3><span>${title}</span><span>${got} / ${items.length}</span></h3>
+        <div class="book-list">${items.map(x => x.got ? `<span>${esc(x.name)}</span>` : '<span class="no">？？？</span>').join('')}</div></div>`;
+}
+function openBook() {
+    const seen = new Set();
+    const events = Life.EVENTS.map(e => ({ name: Life.eventName(e), got: has('events', e.id) }))
+        .filter(x => { if (seen.has(x.name)) return false; seen.add(x.name); return true; });
+    $('book-body').innerHTML =
+        bookSection('称号', Life.TITLES.map(t => ({ name: t.name, got: has('titles', t.id) }))) +
+        bookSection('仕事', Object.entries(Life.JOBS).map(([id, j]) => ({ name: j.name, got: has('jobs', id) }))) +
+        bookSection('生まれた家', Object.entries(Life.HOMES).map(([id, h]) => ({ name: h.name, got: has('homes', id) }))) +
+        bookSection('性格', Object.entries(Life.TRAITS).map(([id, t]) => ({ name: t.name, got: has('traits', id) }))) +
+        bookSection('出来事', events);
+    openDialog($('book-dialog'));
+}
+
+// ---- 生まれを選ぶ ----
+const HOME_COST = { rich: 3, normal: 1, modest: 1 };
+const TRAIT_COST = 2;
+const BONUS = { hp: '体力', int: '知力', heart: '心', charm: '魅力' };
+const BONUS_COST = 2, BONUS_VALUE = 8;
+function birthCost(b) {
+    return (b.home ? HOME_COST[b.home] || 0 : 0) + (b.trait ? TRAIT_COST : 0) + (b.bonus ? BONUS_COST : 0);
+}
+let birthDraft = {};
+function renderBirthDialog() {
+    const b = birthDraft;
+    const chip = (group, id, label, cost, ok) =>
+        `<button type="button" data-g="${group}" data-v="${id}" class="${(b[group] || '') === id ? 'on' : ''}" ${ok ? '' : 'disabled'}>${esc(label)}${cost ? `<span class="cost">${cost}</span>` : ''}</button>`;
+    const group = (title, inner, hint) => `<div class="sub">${title}</div><div class="chips">${inner}</div>${hint ? `<p class="hint">${hint}</p>` : ''}`;
+    $('birth-groups').innerHTML =
+        group('生まれた家', chip('home', '', 'おまかせ', 0, true) + Object.entries(Life.HOMES).map(([id, h]) => has('homes', id) ? chip('home', id, h.name, HOME_COST[id], true) : chip('home', id, '？？？', 0, false)).join('')) +
+        group('性格', chip('trait', '', 'おまかせ', 0, true) + Object.entries(Life.TRAITS).map(([id, t]) => has('traits', id) ? chip('trait', id, t.name, TRAIT_COST, true) : chip('trait', id, '？？？', 0, false)).join('')) +
+        group('引き継ぐ力', chip('bonus', '', 'なし', 0, true) + Object.entries(BONUS).map(([k, n]) => chip('bonus', k, `${n} +${BONUS_VALUE}`, BONUS_COST, true)).join(''));
+    const cost = birthCost(b);
+    $('birth-cost').textContent = `使う想い ${cost} / いまの想い ${game.legacy}`;
+    $('btn-birth-ok').disabled = cost > game.legacy;
+}
+function openBirth() {
+    birthDraft = { ...game.birth };
+    renderBirthDialog();
+    openDialog($('birth-dialog'));
+}
+function birthSummary() {
+    const b = game.birth;
+    const parts = [b.home && Life.HOMES[b.home].name, b.trait && Life.TRAITS[b.trait].name, b.bonus && `${BONUS[b.bonus]} +${BONUS_VALUE}`].filter(Boolean);
+    return parts.length ? parts.join('・') : 'おまかせ';
+}
+
 // ---- はじめの画面 ----
 function renderTitle() {
     show('screen-title');
     const L = game.life;
     $('btn-continue').hidden = !(L && !L.ended);
     if (!$('name-input').value) $('name-input').value = Life.pick(Life.NAMES);
+    if (birthCost(game.birth) > game.legacy) game.birth = {};
+    $('birth-summary').textContent = birthSummary();
+    $('legacy-badge').textContent = `想い ${game.legacy}`;
     const list = game.history.slice().reverse();
     $('history-card').hidden = list.length === 0;
     $('history-list').innerHTML = list.map(h =>
@@ -123,8 +191,43 @@ function renderLife() {
     renderTimeline($('timeline'), L);
     renderStats(L);
     renderAlloc(L);
+    renderActions(L);
     renderPeople($('people'), L, true);
     renderRecent(L);
+}
+
+function renderActions(L) {
+    const acted = L.actedAge === L.age;
+    const badge = $('act-left');
+    badge.textContent = acted ? 'この一年は動いた' : 'あと 1';
+    badge.classList.toggle('zero', acted);
+    const list = Life.actionsFor(L);
+    $('actions').innerHTML = list.length
+        ? list.map(a => `<button type="button" data-aid="${a.id}" ${acted ? 'disabled' : ''}>${esc(a.label)}</button>`).join('')
+        : '<span class="empty">今はできることがない。</span>';
+}
+async function onActionClick(e) {
+    const b = e.target.closest('button[data-aid]');
+    const L = game.life;
+    if (!b || busy || L.actedAge === L.age) return;
+    const a = Life.ACTIONS.find(x => x.id === b.dataset.aid);
+    if (!a) return;
+    busy = true;
+    try {
+        const result = await showChoice(a, L);
+        if (result == null) return;
+        L.actedAge = L.age;
+        L.log.push({ age: L.age, text: result });
+        if (L.log.length > 40) L.log = L.log.slice(-40);
+        if (L.job) note('jobs', L.job.id);
+        Life.fixAlloc(L);
+        Life.trackPeak(L);
+        lastDelta = {};
+        saveGame();
+        renderLife();
+    } finally {
+        busy = false;
+    }
 }
 
 function renderTimeline(el, L) {
@@ -226,6 +329,7 @@ async function passYear() {
         const e = Life.pickEvent(L);
         if (e) {
             L.done[e.id] = true;
+            note('events', e.id);
             if (e.choices) {
                 const result = await showChoice(e, L);
                 L.yearLog.unshift(result);
@@ -233,6 +337,7 @@ async function passYear() {
                 L.yearLog.unshift(e.run(L));
             }
         }
+        if (L.job) note('jobs', L.job.id);
         Life.fixAlloc(L);
         Life.trackPeak(L);
         flushLog(L);
@@ -263,7 +368,8 @@ function showChoice(e, L) {
         $('ev-title').textContent = e.title || '出来事';
         $('ev-text').textContent = e.text(L);
         const box = $('ev-choices');
-        box.innerHTML = e.choices.map((c, i) => {
+        const choices = Life.choicesOf(e, L);
+        box.innerHTML = choices.map((c, i) => {
             const ok = !c.enabled || c.enabled(L);
             return `<button type="button" class="choice" data-i="${i}" ${ok ? '' : 'disabled'}>${esc(c.label)}${ok ? '' : `<span class="need">${esc(c.need || '')}</span>`}</button>`;
         }).join('');
@@ -271,7 +377,8 @@ function showChoice(e, L) {
             const b = ev.target.closest('button.choice');
             if (!b || b.disabled) return;
             if (b.dataset.done) { box.onclick = null; dlg.close(); resolve(box.dataset.result); return; }
-            const result = e.choices[+b.dataset.i].effect(L);
+            const result = choices[+b.dataset.i].effect(L);
+            if (result == null) { box.onclick = null; dlg.close(); resolve(null); return; }
             box.dataset.result = result;
             $('ev-text').textContent = result;
             box.innerHTML = '<button type="button" class="choice primary" data-done="1">つづける</button>';
@@ -288,6 +395,10 @@ function endLife(cause) {
     L.cause = cause;
     L.milestones.push({ age: L.age, text: '旅立った' });
     L.titles = Life.titles(L);
+    const ids = Life.titleIds(L);
+    ids.forEach(id => note('titles', id));
+    L.legacyGot = Math.floor(L.age / 10) + ids.filter(id => id !== 'free').length * 2 + Math.min(10, L.finds || 0);
+    game.legacy += L.legacyGot;
     game.history.push({ name: L.name, age: L.age, titles: L.titles, cause, date: new Date().toISOString().slice(0, 10) });
     if (game.history.length > 30) game.history = game.history.slice(-30);
     saveGame();
@@ -300,6 +411,7 @@ function renderEnd() {
     $('end-age').textContent = L.age;
     $('end-cause').textContent = L.cause + '。';
     $('end-titles').innerHTML = (L.titles || []).map(t => `<span>${esc(t)}</span>`).join('');
+    $('end-legacy').textContent = L.legacyGot ? `想いを ${L.legacyGot} 受け取った。いまの想いは ${game.legacy}。次の人生の生まれを選ぶのに使えます。` : '';
     $('end-road').innerHTML = L.milestones.map(m => `<li><span class="ag">${m.age}歳</span>${esc(m.text)}</li>`).join('');
     renderPeople($('end-people'), L, false);
 }
@@ -308,7 +420,12 @@ function renderEnd() {
 function startLife() {
     const name = $('name-input').value.trim() || Life.pick(Life.NAMES);
     if (game.life && !game.life.ended && !confirm('今の人生の続きは消えます。新しく生まれますか')) return;
-    game.life = Life.newLife(name);
+    const b = birthCost(game.birth) <= game.legacy ? game.birth : {};
+    game.legacy -= birthCost(b);
+    game.life = Life.newLife(name, { home: b.home, trait: b.trait, bonus: b.bonus ? { [b.bonus]: BONUS_VALUE } : {} });
+    game.birth = {};
+    note('homes', game.life.origin.home);
+    note('traits', game.life.origin.trait);
     lastDelta = {};
     flushLog(game.life);
     Life.trackPeak(game.life);
@@ -352,6 +469,28 @@ function init() {
     $('btn-continue').addEventListener('click', () => { if (game.life) game.life.ended ? renderEnd() : renderLife(); });
     $('btn-year').addEventListener('click', passYear);
     $('alloc').addEventListener('click', onAllocClick);
+    $('actions').addEventListener('click', onActionClick);
+    $('btn-book').addEventListener('click', openBook);
+    $('btn-birth').addEventListener('click', openBirth);
+    $('birth-groups').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-g]');
+        if (!b || b.disabled) return;
+        birthDraft[b.dataset.g] = b.dataset.v || null;
+        renderBirthDialog();
+    });
+    $('btn-birth-ok').addEventListener('click', () => {
+        if (birthCost(birthDraft) > game.legacy) return;
+        game.birth = { ...birthDraft };
+        saveGame();
+        $('birth-dialog').close();
+        renderTitle();
+    });
+    for (const id of ['birth-dialog', 'book-dialog']) {
+        const d = $(id);
+        d.querySelector('[data-close]').addEventListener('click', () => d.close());
+        d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+        guardDialog(d);
+    }
     $('people').addEventListener('click', onPeopleClick);
     $('btn-again').addEventListener('click', () => { $('name-input').value = Life.pick(Life.NAMES); renderTitle(); });
     $('btn-settings').addEventListener('click', openSettings);
