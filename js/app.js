@@ -1,7 +1,7 @@
 // 画面の描画と操作、セーブ
 'use strict';
 
-const APP_VERSION = '0.4';
+const APP_VERSION = '0.5';
 const SAVE_KEY = 'lifejourney_save';
 const SAVE_VERSION = 1;
 const DIALOG_GUARD_MS = 400;
@@ -161,7 +161,10 @@ function renderBirthDialog() {
 function challengeHint(id) {
     const c = Life.CHALLENGES[id];
     if (!c) return '挑戦を選ぶと、しばりのある人生になります。目標を果たすと、想いを多く受け取れます。';
-    return `しばり: ${esc(c.rule)}<br>目標: ${esc(c.goal)}。果たすと想い +${c.reward}${has('challenges', id) ? '<br>果たしたことがある挑戦です。' : ''}`;
+    const got = has('challenges', id);
+    return `しばり: ${esc(c.rule)}<br>目標: ${esc(c.goal)}<br>` + (got
+        ? `果たすと想い +${c.reward}。力「${esc(c.boon.name)}」はもう得ている`
+        : `初めて果たすと、ずっと効く力「${esc(c.boon.name)}」: ${esc(c.boon.desc)}。あわせて想い +${c.reward}`);
 }
 function openBirth() {
     birthDraft = { ...game.birth };
@@ -191,7 +194,11 @@ function renderTree() {
         const p = Life.PERKS[id], st = perkState(id);
         const need = st === 'lock' ? (p.req ? `「${Life.PERKS[p.req].name}」を開くと` : `ほかを ${p.reqCount} つ開くと`) : st === 'own' ? '開いた' : `想い ${p.cost}`;
         return `<button type="button" class="perk ${st}" data-perk="${id}" ${st === 'open' ? '' : 'aria-disabled="true"'}><b>${esc(p.name)}</b><span>${esc(p.desc)}</span><em>${need}</em></button>`;
-    }).join('')}</div></div>`).join('');
+    }).join('')}</div></div>`).join('') +
+        `<div class="book-sec"><h3><span>挑戦で得る力</span></h3><div class="tree-row">${Object.entries(Life.CHALLENGES).map(([id, c]) => {
+            const got = has('challenges', id);
+            return `<div class="perk ${got ? 'own' : 'lock'}"><b>${esc(c.boon.name)}</b><span>${esc(c.boon.desc)}</span><em>${got ? '得た' : `挑戦「${esc(c.name)}」を果たすと`}</em></div>`;
+        }).join('')}</div></div>`;
 }
 function openTree() { renderTree(); openDialog($('tree-dialog')); }
 function onTreeClick(e) {
@@ -469,8 +476,11 @@ function endLife(cause) {
     const ids = Life.titleIds(L);
     ids.forEach(id => note('titles', id));
     L.challengeOk = Life.challengeDone(L);
+    L.boonNew = L.challengeOk && !has('challenges', L.challenge);
     if (L.challengeOk) note('challenges', L.challenge);
     L.legacyGot = Math.floor(L.age / 10) + ids.filter(id => id !== 'free').length * 2 + Math.min(10, L.finds || 0) + (L.challengeOk ? Life.challengeOf(L).reward : 0);
+    // 挑戦「想いに頼らない」の力: 受け取る想い +25%
+    if (L.boons && L.boons.pure) L.legacyGot = Math.round(L.legacyGot * 1.25);
     game.legacy += L.legacyGot;
     game.history.push({ name: L.name, age: L.age, titles: L.titles, cause, date: new Date().toISOString().slice(0, 10) });
     if (game.history.length > 30) game.history = game.history.slice(-30);
@@ -485,7 +495,7 @@ function renderEnd() {
     $('end-cause').textContent = L.cause + '。';
     $('end-titles').innerHTML = (L.titles || []).map(t => `<span>${esc(t)}</span>`).join('');
     const c = Life.challengeOf(L);
-    const ch = c ? (L.challengeOk ? `挑戦「${c.name}」を果たした。想い +${c.reward}。` : `挑戦「${c.name}」は果たせなかった。`) : '';
+    const ch = c ? (L.challengeOk ? `挑戦「${c.name}」を果たした。想い +${c.reward}。${L.boonNew ? `ずっと効く力「${c.boon.name}」を得た。${c.boon.desc}。` : ''}` : `挑戦「${c.name}」は果たせなかった。`) : '';
     $('end-legacy').textContent = (ch ? ch + ' ' : '') + (L.legacyGot ? `想いを ${L.legacyGot} 受け取った。いまの想いは ${game.legacy}。想いの木や、次の人生の生まれに使えます。` : '');
     $('end-road').innerHTML = L.milestones.map(m => `<li><span class="ag">${m.age}歳</span>${esc(m.text)}</li>`).join('');
     renderPeople($('end-people'), L, false);
@@ -497,7 +507,7 @@ function startLife() {
     if (game.life && !game.life.ended && !confirm('今の人生の続きは消えます。新しく生まれますか')) return;
     const b = birthCost(game.birth) <= game.legacy ? game.birth : {};
     game.legacy -= birthCost(b);
-    game.life = Life.newLife(name, { home: b.home, trait: b.trait, bonus: b.bonus ? { [b.bonus]: BONUS_VALUE } : {}, perks: game.perks, challenge: b.challenge });
+    game.life = Life.newLife(name, { home: b.home, trait: b.trait, bonus: b.bonus ? { [b.bonus]: BONUS_VALUE } : {}, perks: game.perks, boons: game.book.challenges || {}, challenge: b.challenge });
     game.birth = {};
     note('homes', game.life.origin.home);
     note('traits', game.life.origin.trait);

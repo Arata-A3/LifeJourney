@@ -92,21 +92,22 @@ const Life = (() => {
     const perk = (L, id) => !!(L.perks && L.perks[id]);
     const actionLimit = (L) => perk(L, 'time2') ? 2 : 1;
 
-    // 挑戦: しばりのある人生。目標を果たすと想いを多く受け取る
+    // 挑戦: しばりのある人生。目標を果たすと想いを多く受け取り、初めて果たすと boon の力がずっと効く
     const CHALLENGES = {
-        rags: { name: '貧しさからの出発', rule: 'つつましい家に生まれ、暮らしにかかるお金が 2 割増える', goal: 'お金を 3000万円 ためる', reward: 10, test: L => (L.peak.money || 0) >= 3000, progress: L => `いちばん多いとき ${Math.round(L.peak.money || 0)}万円 / 3000万円` },
-        busy: { name: '時間の足りない人生', rule: '毎年の時間が 1 マス少ない', goal: '称号を 3 つ得る', reward: 10, test: L => titleIds(L).filter(t => t !== 'free').length >= 3, progress: L => `いまの称号 ${titleIds(L).filter(t => t !== 'free').length} / 3` },
-        frail: { name: '体の弱い生まれ', rule: '生まれたときの体力が 20 低い', goal: '80 歳まで生きる', reward: 10, test: L => L.age >= 80, progress: L => `${L.age} / 80 歳` },
-        alone: { name: 'ひとりの道', rule: '結婚しない', goal: '5 人とのきずなを 75 以上にする', reward: 8, test: L => living(L).filter(p => p.bond >= 75).length >= 5, progress: L => `きずな 75 以上 ${living(L).filter(p => p.bond >= 75).length} / 5 人` },
-        bigfamily: { name: '大家族', rule: '子ども 1 人にかかるお金が倍になる', goal: '子ども 3 人と、孫 1 人に恵まれる', reward: 8, test: L => L.people.filter(p => p.rel === 'child').length >= 3 && L.people.some(p => p.rel === 'grandchild'), progress: L => `子ども ${L.people.filter(p => p.rel === 'child').length} / 3 人・孫 ${L.people.filter(p => p.rel === 'grandchild').length} / 1 人` },
-        pure: { name: '想いに頼らない', rule: '想いの木の力を使わない', goal: '称号を 4 つ得る', reward: 12, test: L => titleIds(L).filter(t => t !== 'free').length >= 4, progress: L => `いまの称号 ${titleIds(L).filter(t => t !== 'free').length} / 4` },
+        rags: { boon: { name: 'たたき上げ', desc: '暮らしにかかるお金 -10%' }, name: '貧しさからの出発', rule: 'つつましい家に生まれ、暮らしにかかるお金が 2 割増える', goal: 'お金を 3000万円 ためる', reward: 10, test: L => (L.peak.money || 0) >= 3000, progress: L => `いちばん多いとき ${Math.round(L.peak.money || 0)}万円 / 3000万円` },
+        busy: { boon: { name: '段取り上手', desc: '休みなしの年に削られる体力と心が半分' }, name: '時間の足りない人生', rule: '毎年の時間が 1 マス少ない', goal: '称号を 3 つ得る', reward: 10, test: L => titleIds(L).filter(t => t !== 'free').length >= 3, progress: L => `いまの称号 ${titleIds(L).filter(t => t !== 'free').length} / 3` },
+        frail: { boon: { name: '病に負けない', desc: '病院にかかるお金が半分、年をとってから病に倒れる見込み -10%' }, name: '体の弱い生まれ', rule: '生まれたときの体力が 20 低い', goal: '80 歳まで生きる', reward: 10, test: L => L.age >= 80, progress: L => `${L.age} / 80 歳` },
+        alone: { boon: { name: '人を大切にする', desc: '人づきあいで伸びるきずな +15%' }, name: 'ひとりの道', rule: '結婚しない', goal: '5 人とのきずなを 75 以上にする', reward: 8, test: L => living(L).filter(p => p.bond >= 75).length >= 5, progress: L => `きずな 75 以上 ${living(L).filter(p => p.bond >= 75).length} / 5 人` },
+        bigfamily: { boon: { name: 'にぎやかな家', desc: '子どもにかかるお金 -20%、家族の時間の効き目 +25%' }, name: '大家族', rule: '子ども 1 人にかかるお金が倍になる', goal: '子ども 3 人と、孫 1 人に恵まれる', reward: 8, test: L => L.people.filter(p => p.rel === 'child').length >= 3 && L.people.some(p => p.rel === 'grandchild'), progress: L => `子ども ${L.people.filter(p => p.rel === 'child').length} / 3 人・孫 ${L.people.filter(p => p.rel === 'grandchild').length} / 1 人` },
+        pure: { boon: { name: '自分の足で', desc: '人生の終わりに受け取る想い +25%' }, name: '想いに頼らない', rule: '想いの木と、挑戦で得た力を使わない', goal: '称号を 4 つ得る', reward: 12, test: L => titleIds(L).filter(t => t !== 'free').length >= 4, progress: L => `いまの称号 ${titleIds(L).filter(t => t !== 'free').length} / 4` },
     };
+    const boon = (L, id) => !!(L.boons && L.boons[id]);
     const challengeOf = (L) => CHALLENGES[L.challenge] || null;
     const challengeDone = (L) => { const c = challengeOf(L); return !!c && !!safe(() => c.test(L)); };
 
     // ---- 人生をつくる ----
     let nextId = 1;
-    // opts: { home, trait, bonus: { 能力: 値 }, perks: { 想いの木: true }, challenge }。指定がなければランダム
+    // opts: { home, trait, bonus: { 能力: 値 }, perks: { 想いの木: true }, boons: { 果たした挑戦: true }, challenge }。指定がなければランダム
     function newLife(name, opts = {}) {
         const momAge = randInt(26, 36), dadAge = momAge + randInt(-2, 4);
         const L = {
@@ -130,6 +131,7 @@ const Life = (() => {
             challenge: CHALLENGES[opts.challenge] ? opts.challenge : null,
         };
         L.perks = L.challenge === 'pure' ? {} : { ...(opts.perks || {}) };
+        L.boons = L.challenge === 'pure' ? {} : { ...(opts.boons || {}) };
         if (L.challenge === 'rags') opts = { ...opts, home: 'modest' };
         addPerson(L, { name: 'お母さん', rel: 'parent', bond: 75, age: momAge + 6 });
         addPerson(L, { name: 'お父さん', rel: 'parent', bond: 65, age: dadAge + 6 });
@@ -221,7 +223,7 @@ const Life = (() => {
     // ---- 1 年を過ごす ----
     const PAY = 0.85;
     const DECAY = { int: 0.8, charm: 0.4, charmOld: 0.8, skill: 1.5 };
-    const childCost = (L) => L.challenge === 'bigfamily' ? 100 : 50;
+    const childCost = (L) => (L.challenge === 'bigfamily' ? 100 : 50) * (boon(L, 'bigfamily') ? 0.8 : 1);
     function applyYear(L) {
         const before = { ...L.stats, money: L.money };
         const a = L.alloc, child = L.age < 13, T = traitOf(L);
@@ -243,7 +245,8 @@ const Life = (() => {
         add(L, 'skill', n('learn') * 1);
         add(L, 'heart', n('hobby') * 3);
         add(L, 'charm', n('hobby') * 0.5);
-        add(L, 'heart', n('family') * 1.5);
+        const homeRate = boon(L, 'bigfamily') ? 1.25 : 1;
+        add(L, 'heart', n('family') * 1.5 * homeRate);
         add(L, 'charm', n('social') * 0.8);
 
         if (L.job) {
@@ -266,9 +269,9 @@ const Life = (() => {
         const focus = living(L).find(p => p.id === L.focus);
         const fade = perk(L, 'bond2') ? 0.5 : 1;
         fr.forEach(p => bond(p, n('social') * (p === focus ? 0 : 2) - (p.rel === 'friend' ? 3 : 2) * fade));
-        if (focus) bond(focus, n('social') * (T.social || 7));
+        if (focus) bond(focus, n('social') * (T.social || 7) * (boon(L, 'alone') ? 1.15 : 1));
         living(L).filter(p => ['parent', 'sibling', 'child', 'grandchild', 'spouse', 'partner'].includes(p.rel))
-            .forEach(p => bond(p, n('family') * 4 + (L.age < 18 && (p.rel === 'parent' || p.rel === 'sibling') ? 1 : -fade)));
+            .forEach(p => bond(p, n('family') * 4 * homeRate + (L.age < 18 && (p.rel === 'parent' || p.rel === 'sibling') ? 1 : -fade)));
         for (let i = 0; i < n('social'); i++) {
             if (friends(L).length < 7 && chance((T.meet || 0.16) * (perk(L, 'bond1') ? 1.4 : 1))) meet(L);
         }
@@ -287,7 +290,8 @@ const Life = (() => {
         if (!L.flags.student && !L.flags.retired && L.age >= 18 && !n('work')) add(L, 'skill', -DECAY.skill);
         const busy = n('study') + n('work') + n('parttime');
         if (busy >= 4 && n('rest') === 0 && L.age >= 13) {
-            add(L, 'hp', -3); add(L, 'heart', -3);
+            const worn = boon(L, 'busy') ? 1.5 : 3;
+            add(L, 'hp', -worn); add(L, 'heart', -worn);
             log(L, '休む間もなく走りつづけた一年だった。');
         }
 
@@ -295,8 +299,9 @@ const Life = (() => {
         if (L.age >= 18 && !L.flags.student) {
             let cost = (L.flags.retired ? 140 : 160) + children(L).filter(c => c.age < 22).length * childCost(L) + (L.pet ? 10 : 0) - (L.flags.house ? 30 : 0);
             if (L.challenge === 'rags') cost *= 1.2;
+            if (boon(L, 'rags')) cost *= 0.9;
             // 体が弱ると、病院にかかるお金がかさむ
-            if (L.stats.hp < 40) cost += (40 - L.stats.hp) * 2;
+            if (L.stats.hp < 40) cost += (40 - L.stats.hp) * (boon(L, 'frail') ? 1 : 2);
             // お金に困っている年は、暮らしを切りつめる
             add(L, 'money', -cost * (L.money < 0 ? 0.75 : 1));
             if (L.flags.retired) add(L, 'money', 140 + Math.min(80, L.stats.skill));
@@ -343,7 +348,7 @@ const Life = (() => {
         const hp = L.stats.hp;
         if (hp <= 0) return '病に倒れ、静かに息を引き取った';
         let p = 0;
-        if (L.age >= 60) p = Math.pow(L.age - 58, 2) / 3600 * (1.7 - hp / 100) * (perk(L, 'body3') ? 0.8 : 1);
+        if (L.age >= 60) p = Math.pow(L.age - 58, 2) / 3600 * (1.7 - hp / 100) * (perk(L, 'body3') ? 0.8 : 1) * (boon(L, 'frail') ? 0.9 : 1);
         else if (hp < 12) p = 0.08;
         if (L.age >= 110) p = 1;
         if (chance(p)) return L.age >= 85 ? '大切な人たちに見守られ、おだやかに旅立った' : L.age >= 60 ? '病気で静かに旅立った' : '病気で早すぎる旅立ちとなった';

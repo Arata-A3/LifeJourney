@@ -180,7 +180,7 @@ try {
     await ev(`confirm = () => true; document.getElementById('btn-giveup').click()`); await sleep(150);
 
     // 8c. 想いの木と挑戦
-    await ev(`game.legacy = 20; renderTitle()`);
+    await ev(`game.legacy = 20; game.book.challenges = { frail: true }; renderTitle()`);
     await click('#btn-tree'); await sleep(150);
     await ev(`confirm = () => true; document.querySelector('#tree-body button[data-perk="body1"]').click()`); await sleep(100);
     check('想いの木で力を開ける', await ev(`game.perks.body1 === true && game.legacy === 17`));
@@ -195,6 +195,7 @@ try {
     await click('#btn-born'); await sleep(200);
     await ev(`window.__ljGuardMs = 0`); await resolveDialogs();
     check('挑戦の人生になる', await ev(`game.life.challenge === 'rags' && game.life.origin.home === 'modest' && game.life.perks.body1 && !document.getElementById('challenge-card').hidden`));
+    check('果たした挑戦の力が効く', await ev(`game.life.boons.frail === true`));
     await shot('07d-life-challenge', true);
     await click('#btn-settings'); await sleep(150);
     await ev(`confirm = () => true; document.getElementById('btn-giveup').click()`); await sleep(150);
