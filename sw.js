@@ -1,5 +1,5 @@
 // オフラインでも開けるように、ページ類を保存する。ふだんはネットワーク優先
-const CACHE = 'lifejourney-v5';
+const CACHE = 'lifejourney-v6';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/life.js', 'js/version-history.js', 'version.json', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {

@@ -1,7 +1,7 @@
 // 画面の描画と操作、セーブ
 'use strict';
 
-const APP_VERSION = '0.5';
+const APP_VERSION = '0.6';
 const SAVE_KEY = 'lifejourney_save';
 const SAVE_VERSION = 1;
 const DIALOG_GUARD_MS = 400;
